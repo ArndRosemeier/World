@@ -1,0 +1,18 @@
+[
+  {
+    "key": "clone: core/noise.ts#cellular2 + core/noise.ts#cellular3",
+    "reason": "2D and 3D variants of the same noise in one file of the shared package (@futuremagic/core); merging them would cost the hot path a dimension branch. Not World's code."
+  },
+  {
+    "key": "clone: core/noise.ts#fbm2 + core/noise.ts#fbm3",
+    "reason": "2D and 3D variants of the same noise in one file of the shared package (@futuremagic/core); merging them would cost the hot path a dimension branch. Not World's code."
+  },
+  {
+    "key": "clone: world/host/link.ts#report + world/sim/commit.ts#stay",
+    "reason": "Not a copy: both store a handful of numbers into typed-array slots (the link's stats; an agent's standing leg). The finder sees the same run of assignments."
+  },
+  {
+    "key": "same name: world/host/node.ts#post + world/host/web.ts#post",
+    "reason": "The two platform adapters of the one ThreadHandle interface (sim/pool.ts): Node's worker_threads Worker and the browser's Worker have different event APIs, so each host wraps its own."
+  }
+]

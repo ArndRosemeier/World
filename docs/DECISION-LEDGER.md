@@ -1,0 +1,23 @@
+# The decision ledger
+
+**Append-only.** A superseded decision gets a new row pointing at the old one. Behaviour lives in tests; a row holds
+the decision, the owner's words when the decision is his, the evidence, what was rejected, and what is still unproven.
+The design discussion behind rows 1–14 is in the proposal doc (docs/DESIGN.md links it).
+
+| n | statement | files | why | status |
+| ---: | --- | --- | --- | --- |
+| 1 | **The map is a 24 km square holding a peninsula** — Arnd, 2026-12-03: *"Yea lets have 24 km square then."* Supersedes his earlier *"16x16 is ok for me"* once the peninsula (row 13) left only ~1,000–2,000 people on 16 km. Unproven: carrying capacity on real land (M1–M4). | `src/sim/genesis.ts` `MAP_SIZE` | room for 2,300–4,600 people and their villages | LANDED (M0: flat square) |
+| 2 | **Local determinism only**: same seed, same world on one machine; not across machines — Arnd: *"local determinism is enough"*. GPU may compute decision fields; no float atomics. Rejected: cross-machine lockstep (fixed-point everywhere, no GPU fields). | `src/sim/*`, test/determinism.test.ts | reproducible runs and gates without paying for cross-platform maths | LANDED |
+| 3 | **The engine is sized for 20,000 individuals with full minds** (still to be confirmed by the M0 testbed). | docs/DESIGN.md | headroom over the 2,300–4,600 people plus animals | OPEN |
+| 4 | **WebGPU only, desktop** — Arnd: *"webgpu is ok"*. Rejected: a WebGL 2 fallback (compute shaders needed for fields and crowds). | `src/app` (createRenderer `backends: 'webgpu'`) | compute for fields, culling, crowd animation | OPEN (view not landed) |
+| 5 | **1x = one game day in 24 real minutes; full minds up to ~1 game day per 10–15 s; faster is history mode** — Arnd: *"I take your suggestions"*. | `src/sim/time.ts` | watchable days; history mode for centuries | LANDED (clock) |
+| 6 | **New packages live in World first, move to AssetGenerator when a second game uses them** — Arnd: *"Yes."* Exception: the land package goes to AssetGenerator at once (row 11). | | no premature sharing | LANDED |
+| 7 | **Neural nets: explainable utility first; evolved predator/prey instincts after M3; a habit network distilling the plan layer after M4; trained on the CPU** — Arnd: *"I do not really know much about this topic, so i let you decide."* Rejected: an LLM, a GPU net. | `src/sim/think.ts` (utility) | explainable behaviour first, learning where it pays | LANDED (utility) |
+| 8 | **Use ready assets** (Actors, library animals, AssetGenerator creatures, Quaternius) — Arnd: *"Take what we have readily available. Newly created meshes optionally later"*. | | | OPEN |
+| 9 | **Magic is postponed** — Arnd: *"Lets postpone magic until we have a world."* | | | LANDED |
+| 10 | **Library animals may ship in the built game, with a licence note** — Arnd: *"Just have a note clarifying the situation."* They are never committed to this public repo. | AGENTS.md | | LANDED |
+| 11 | **MasterWorld's natural land is extracted into a shared AssetGenerator package, as flexible as possible** — Arnd: *"Probably not the last world we need. If generalized, this should be as flexible as possible."* Needs a golden test (MasterWorld auto-merges). | | more worlds will follow | OPEN |
+| 12 | **The world start is selectable: from bands, or after an N-year pre-history in history mode** — Arnd: *"If possible i would like to have that selectable."* | | | OPEN |
+| 13 | **A peninsula: sea on three sides, one land bridge normally impassable** — Arnd: *"Lets have a peninsula. One choke point that is not normally passable."* Proposed: weather-gated saddle or a fen that freezes; beyond it drawn, not simulated (source of newcomers); the sea a barrier in v1. | | a natural edge and a story-rich choke point | OPEN |
+| 14 | **v1 = M0–M4**; economy, conflict, heroes, culture and magic are v2 — Arnd: *"Agreed."* | docs/DESIGN.md | get the base right first | LANDED |
+| 15 | **The sim advances in fixed 5 s ticks; think in parallel on the frozen state, one commit in a seeded order** (aims and mind serve as reference designs only — Arnd: *"What we already have was not made for this purpose, so i think it can not be used as is."*). Evidence: the hash is the same for 1, 5, 13 local shards and for worker threads (test/determinism.test.ts); 10,000 agents at 1.0 game days/s on one thread, 1.66 with 4 shards (4 cores, 2026-12-03). Rejected: id-order commit (biases contested places to low ids); a variable tick tied to speed (the world would depend on playback speed); a single sim worker (cannot meet the budget). Unproven: cost with all five layers (the testbed). | `src/sim/commit.ts`, `src/sim/pool.ts`, `src/sim/time.ts` | deterministic parallel minds | LANDED |

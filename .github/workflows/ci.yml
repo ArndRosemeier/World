@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Every step has a time budget (tools/guards/budget.mjs: warn seconds, fail seconds; docs/CHECKS.md).
+jobs:
+  test:
+    name: Tests, guards and determinism
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Typecheck
+        run: node tools/guards/budget.mjs 30 120 -- npm run typecheck
+      - name: Tests and guards
+        run: node tools/guards/budget.mjs 55 70 -- npm test
+      - name: A day of 10,000 agents on worker threads
+        run: node tools/guards/budget.mjs 60 120 -- npm run sim -- --agents 10000 --days 1
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Typecheck and bundle
+        run: node tools/guards/budget.mjs 60 300 -- npm run build
+
+  # The one status that says CI passed.
+  check:
+    needs: [test, build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: All jobs passed
+        run: test "${{ needs.test.result }}" = success && test "${{ needs.build.result }}" = success

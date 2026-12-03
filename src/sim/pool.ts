@@ -1,0 +1,170 @@
+/**
+ * Thinker pools: who runs the think phase. The agents are split into contiguous shards; each shard thinks into its
+ * own intents buffer. `LocalPool` thinks every shard on the calling thread; `ThreadPool` gives each shard a thread
+ * of its own (worker_threads in Node, Web Workers in the browser: src/host) and wakes them with Atomics.
+ *
+ * Either way the intents come out the same (test/determinism.test.ts), so the number of threads is a speed setting,
+ * never a world setting.
+ */
+import { Intents } from './intents';
+import { PlaceIndex } from './places';
+import { SimState, type SharedState } from './state';
+import { Thinker } from './think';
+
+export interface ThinkPool {
+  readonly shards: readonly Intents[];
+  /** Runs the think phase for the tick starting at the state's clock; blocks until every shard is done. */
+  think(): void;
+  dispose(): void;
+}
+
+/** The agent range [lo, hi) of each of `n` shards. */
+export function shardRanges(agents: number, n: number): [number, number][] {
+  const out: [number, number][] = [];
+  for (let s = 0; s < n; s++) out.push([Math.floor((agents * s) / n), Math.floor((agents * (s + 1)) / n)]);
+  return out;
+}
+
+/** Every shard on this thread, one after the other. */
+export class LocalPool implements ThinkPool {
+  readonly shards: Intents[];
+  private readonly ranges: [number, number][];
+  private readonly thinker: Thinker;
+
+  constructor(state: SimState, shards = 1) {
+    this.ranges = shardRanges(state.agentCount, shards);
+    this.shards = this.ranges.map(([lo, hi]) => new Intents(Intents.allocate(hi - lo, false)));
+    this.thinker = new Thinker(state, new PlaceIndex(state));
+  }
+
+  think(): void {
+    this.ranges.forEach(([lo, hi], s) => this.thinker.shard(lo, hi, this.shards[s]!));
+  }
+
+  dispose(): void {}
+}
+
+// The control block shared with the threads: Int32 slots.
+const EPOCH = 0, DONE = 1, STOP = 2, FAILED = 3, ERR_LEN = 4;
+const CONTROL_INTS = 8;
+const ERR_BYTES = 2048;
+/** A think phase takes milliseconds; this long without a shard finishing means a thread is gone. */
+const STALL_MS = 30_000;
+/** Polls of the control block before a thread goes to sleep on it (a few tens of microseconds). */
+const SPIN = 20_000;
+
+/** What a thinker thread is sent once, before it starts waiting for ticks. */
+export interface ThinkerInit {
+  readonly state: SharedState;
+  readonly intents: ArrayBufferLike;
+  readonly lo: number;
+  readonly hi: number;
+  readonly control: SharedArrayBuffer;
+  readonly error: SharedArrayBuffer;
+}
+
+/** A thread as the pool needs it: Node's Worker and the browser's Worker are both wrapped into this (src/host). */
+export interface ThreadHandle {
+  post(msg: ThinkerInit): void;
+  /** Resolves on the thread's "ready"; rejects on its error or exit. */
+  ready(): Promise<void>;
+  terminate(): void;
+}
+
+/**
+ * `n` shards: the first is thought on the calling thread, each other on a thread of its own. The calling thread
+ * must be allowed to block (Atomics.wait): Node's main thread, or a worker in the browser (the browser's main thread
+ * is not). Use at most one shard per core: a spinning thread without a core of its own slows every other.
+ */
+export class ThreadPool implements ThinkPool {
+  private readonly control: Int32Array;
+  private readonly error: Uint8Array;
+  private disposed = false;
+
+  private constructor(
+    readonly shards: Intents[],
+    private readonly local: { thinker: Thinker; lo: number; hi: number },
+    private readonly threads: ThreadHandle[],
+    control: SharedArrayBuffer,
+    error: SharedArrayBuffer,
+  ) {
+    this.control = new Int32Array(control);
+    this.error = new Uint8Array(error);
+  }
+
+  static async start(state: SimState, n: number, spawn: (index: number) => ThreadHandle): Promise<ThreadPool> {
+    if (!(state.shared.agents instanceof SharedArrayBuffer)) throw new Error('ThreadPool: the state must live in SharedArrayBuffers (genesis with shared: true)');
+    if (!(n >= 1)) throw new Error(`ThreadPool: needs at least one shard, got ${n}`);
+    const control = new SharedArrayBuffer(CONTROL_INTS * 4), error = new SharedArrayBuffer(ERR_BYTES);
+    const ranges = shardRanges(state.agentCount, n);
+    const buffers = ranges.map(([lo, hi]) => Intents.allocate(hi - lo, true));
+    const threads = ranges.slice(1).map((_, s) => spawn(s + 1));
+    const ready = threads.map((t) => t.ready());
+    threads.forEach((t, s) => t.post({ state: state.shared, intents: buffers[s + 1]!, lo: ranges[s + 1]![0], hi: ranges[s + 1]![1], control, error }));
+    try {
+      await Promise.all(ready);
+    } catch (err) {
+      for (const t of threads) t.terminate();
+      throw err;
+    }
+    const local = { thinker: new Thinker(state, new PlaceIndex(state)), lo: ranges[0]![0], hi: ranges[0]![1] };
+    return new ThreadPool(buffers.map((b) => new Intents(b)), local, threads, control, error);
+  }
+
+  think(): void {
+    if (this.disposed) throw new Error('ThreadPool: think after dispose');
+    const c = this.control, n = this.threads.length;
+    Atomics.store(c, DONE, 0);
+    Atomics.add(c, EPOCH, 1);
+    Atomics.notify(c, EPOCH);
+    this.local.thinker.shard(this.local.lo, this.local.hi, this.shards[0]!);
+    // A shard's think takes tens of microseconds at 1x: spin a little before sleeping, since waking a sleeping
+    // thread costs about as much as the work.
+    for (let spin = 0; spin < SPIN && Atomics.load(c, DONE) < n; spin++);
+    for (let done = Atomics.load(c, DONE); done < n; done = Atomics.load(c, DONE)) {
+      if (Atomics.wait(c, DONE, done, STALL_MS) === 'timed-out' && Atomics.load(c, DONE) === done) {
+        throw new Error(`ThreadPool: ${n - done} of ${n} thinker threads gave no answer for ${STALL_MS / 1000} s (a thread died?)`);
+      }
+    }
+    if (Atomics.load(c, FAILED)) {
+      const msg = new TextDecoder().decode(this.error.slice(0, Atomics.load(c, ERR_LEN)));
+      throw new Error(`thinker thread failed: ${msg}`);
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    Atomics.store(this.control, STOP, 1);
+    Atomics.add(this.control, EPOCH, 1);
+    Atomics.notify(this.control, EPOCH);
+    for (const t of this.threads) t.terminate();
+  }
+}
+
+/**
+ * The body of a thinker thread (src/host/thinker.*.ts call it with the init message): builds its view of the state,
+ * says ready, then thinks its shard each time the epoch moves, until told to stop.
+ */
+export function serveThinker(init: ThinkerInit, ready: () => void): void {
+  const state = new SimState(init.state);
+  const thinker = new Thinker(state, new PlaceIndex(state));
+  const out = new Intents(init.intents);
+  const c = new Int32Array(init.control), err = new Uint8Array(init.error);
+  let epoch = Atomics.load(c, EPOCH);
+  ready();
+  for (;;) {
+    for (let spin = 0; spin < SPIN && Atomics.load(c, EPOCH) === epoch; spin++);
+    Atomics.wait(c, EPOCH, epoch);
+    epoch = Atomics.load(c, EPOCH);
+    if (Atomics.load(c, STOP)) return;
+    try {
+      thinker.shard(init.lo, init.hi, out);
+    } catch (e) {
+      const bytes = new TextEncoder().encode(`shard [${init.lo}, ${init.hi}): ${e instanceof Error ? e.stack ?? e.message : String(e)}`).slice(0, ERR_BYTES);
+      if (Atomics.compareExchange(c, FAILED, 0, 1) === 0) { err.set(bytes); Atomics.store(c, ERR_LEN, bytes.length); }
+    }
+    Atomics.add(c, DONE, 1);
+    Atomics.notify(c, DONE);
+  }
+}
