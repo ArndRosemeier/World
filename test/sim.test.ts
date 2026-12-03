@@ -89,7 +89,7 @@ test('a table refuses a buffer of the wrong size, and its columns start on 8-byt
   assert.throws(() => columns(schema, new ArrayBuffer(64), 5), /does not hold 5 rows/);
 });
 
-test('an agent cannot think twice in one tick', () => {
+test('a shard buffer refuses more intents than it was made for', () => {
   const out = new Intents(Intents.allocate(1, false));
   out.push(0, GO, 1, 0, 0);
   assert.throws(() => out.push(0, GO, 1, 0, 0), /buffer full/);

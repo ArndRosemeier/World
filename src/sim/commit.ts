@@ -7,11 +7,17 @@
  * number of shards. The loser is turned away (`refused`) and thinks again a little later, without that place.
  */
 import { hash2i, hash32 } from '@futuremagic/core';
-import { BEGIN, FINISH, GO, Intents, ROAM, WAIT } from './intents';
+import { applyDragons } from './events';
+import { BEGIN, DELIBERATE, FINISH, GO, Intents, NEEDS_SLOT, ROAM, TELL, WAIT } from './intents';
+import { deliver, MEM_MET_NEED, MEM_REFUSED, remember } from './mind/memory';
 import { MEET_SECONDS, NEEDS } from './needs';
 import { SALT, agentRandom } from './random';
-import { ACT, CONSUMED, hasRoom, IDLE, mutable, NONE, positionAt, stockAt, TRAVEL, WANDER, type SimState } from './state';
+import { ACT, CONSUMED, DELIBERATION_UNITS, hasRoom, IDLE, mutable, NONE, ownMind, positionAt, rewake, stockAt, TRAVEL, WANDER, type SimState } from './state';
 import { TICK } from './time';
+
+/** Deliberation units (state.ts DELIBERATION_UNITS) a plan costs, and a plan with a reflection. */
+export const PLAN_UNITS = 1;
+export const REFLECT_UNITS = 8;
 
 /** What a commit did, for the runners' reports. */
 export interface CommitStats {
@@ -20,10 +26,21 @@ export interface CommitStats {
   byKind: number[];
   /** Claims turned away because the place was full. */
   refused: number;
+  /** Deliberation slots granted, and requests left waiting summed over ticks (backlog x ticks). */
+  granted: number;
+  waiting: number;
+  /** The longest backlog of minds waiting to deliberate, at the end of a tick. */
+  maxWaiting: number;
+  /** The longest any mind waited for its deliberation slot, game seconds. */
+  longestWait: number;
+  /** Agents frightened by dragons. */
+  frightened: number;
+  /** Messages that found the inbox full. */
+  dropped: number;
 }
 
 export function emptyStats(): CommitStats {
-  return { intents: 0, byKind: [0, 0, 0, 0, 0, 0], refused: 0 };
+  return { intents: 0, byKind: [0, 0, 0, 0, 0, 0, 0, 0], refused: 0, granted: 0, waiting: 0, maxWaiting: 0, longestWait: 0, frightened: 0, dropped: 0 };
 }
 
 /** Reused between ticks: the order keys and the (shard, row) of each intent. */
@@ -36,7 +53,7 @@ function grow(n: number): void {
 }
 
 export function commit(state: SimState, shards: readonly Intents[], stats: CommitStats): void {
-  const m = mutable(state), a = m.agents, p = m.places, clock = m.clock;
+  const m = mutable(state), a = m.agents, p = m.places, clock = m.clock, mind = ownMind(state);
   const tick = clock.tick[0]!;
   const tickSeed = hash2i(state.seed ^ SALT.commit, tick % 0x7fffffff, Math.floor(tick / 0x7fffffff));
   let n = 0;
@@ -47,20 +64,35 @@ export function commit(state: SimState, shards: readonly Intents[], stats: Commi
   for (let si = 0; si < shards.length; si++) {
     const s = shards[si]!;
     for (let r = 0; r < s.count; r++) {
-      keys[n] = hash32(s.agent(r) ^ tickSeed);
+      // An agent's intents share its key; the kind breaks the tie (choice before a word to another).
+      keys[n] = hash32(s.agent(r) ^ tickSeed) * 8 + s.kind(r);
       shard[n] = si; row[n] = r; order[n] = n;
       n++;
     }
   }
-  // Distinct keys (the hash is a bijection on 32 bits), so the order is total.
+  // Distinct keys (the hash is a bijection on 32 bits, and an agent appends at most one intent per kind), so the
+  // order is total.
   const ord = order.subarray(0, n).sort((x, y) => keys[x]! - keys[y]!);
 
   const pos = new Float64Array(2);
+  if (asks.length < n) asks = new Int32Array(n);
+  let askN = 0;
   for (let o = 0; o < n; o++) {
     const e = ord[o]!, s = shards[shard[e]!]!, r = row[e]!;
     const i = s.agent(r), kind = s.kind(r), tau = s.time(r);
     stats.intents++;
     stats.byKind[kind]!++;
+    if (kind === TELL) {
+      const b = s.b(r);
+      if (!deliver(mind, s.a(r), i, b % NEEDS_SLOT, Math.floor(b / NEEDS_SLOT))) stats.dropped++;
+      continue;
+    }
+    if (kind === DELIBERATE) {
+      // Already in the tick's order (seeded), which breaks ties between minds that asked at the same time.
+      if (mind.askedAt[i]! < 0) mind.askedAt[i] = tau;
+      asks[askN++] = i;
+      continue;
+    }
     const thinks = a.thinks[i]!;
     a.thinks[i] = thinks + 1;
     positionAt(a, i, tau, pos);
@@ -77,6 +109,7 @@ export function commit(state: SimState, shards: readonly Intents[], stats: Commi
           stay(a, i, pos[0]!, pos[1]!, tau);
           a.mode[i] = IDLE; a.target[i] = NONE; a.act[i] = WANDER; a.refused[i] = j;
           a.due[i] = tau + 30 + 60 * agentRandom(state.seed, i, thinks, 7);
+          remember(mind, i, MEM_REFUSED, j, tau, 0.4);
         }
         break;
       }
@@ -104,6 +137,7 @@ export function commit(state: SimState, shards: readonly Intents[], stats: Commi
         p.claims[j]!--;
         a.needAt[i * NEEDS + k] = tau;
         a.known[i * NEEDS + k] = j;
+        remember(mind, i, MEM_MET_NEED, j, tau, 0.1);
         stay(a, i, pos[0]!, pos[1]!, tau);
         a.mode[i] = IDLE; a.target[i] = NONE; a.act[i] = WANDER; a.refused[i] = NONE;
         break;
@@ -114,9 +148,46 @@ export function commit(state: SimState, shards: readonly Intents[], stats: Commi
       default:
         throw new Error(`commit: unknown intent kind ${kind} for agent ${i}`);
     }
+    rewake(mind, a.due, i);
   }
-  clock.t[0] = clock.t[0]! + TICK;
+  const t = clock.t[0]! + TICK;
+  stats.frightened += applyDragons(state, t);
+  grantDeliberation(state, askN, stats);
+  clock.t[0] = t;
   clock.tick[0] = tick + 1;
+}
+
+/** The agents asking to deliberate this tick, in the tick's order, and their serving order (reused between ticks). */
+let asks = new Int32Array(1024);
+let serve = new Int32Array(1024);
+
+/**
+ * Grants deliberation slots for the coming tick: last tick's grants are used up; the agents that asked are served
+ * longest-waiting first (ties in the tick's seeded order) until DELIBERATION_UNITS are spent. Those left ask again
+ * next tick. So a burst of replanning is spread over game time, first come first served.
+ */
+function grantDeliberation(state: SimState, askN: number, stats: CommitStats): void {
+  const mind = ownMind(state), clock = mutable(state).clock, now = clock.t[0]!, end = now + 2 * TICK;
+  for (let g = 0; g < clock.grantCount[0]!; g++) mind.granted[clock.grants[g]!] = 0;
+  if (serve.length < askN) serve = new Int32Array(asks.length);
+  for (let o = 0; o < askN; o++) serve[o] = o;
+  const asked = mind.askedAt;
+  const order = serve.subarray(0, askN).sort((x, y) => asked[asks[x]!]! - asked[asks[y]!]! || x - y);
+  let units = DELIBERATION_UNITS, granted = 0;
+  for (let o = 0; o < askN && units > 0; o++) {
+    const i = asks[order[o]!]!;
+    const cost = mind.nextReflect[i]! < end ? REFLECT_UNITS : PLAN_UNITS;
+    if (cost > units) continue;
+    units -= cost;
+    mind.granted[i] = 1;
+    clock.grants[granted++] = i;
+    if (now + TICK - asked[i]! > stats.longestWait) stats.longestWait = now + TICK - asked[i]!;
+    asked[i] = -1;
+  }
+  clock.grantCount[0] = granted;
+  stats.granted += granted;
+  stats.waiting += askN - granted;
+  if (askN - granted > stats.maxWaiting) stats.maxWaiting = askN - granted;
 }
 
 /** Gives up the agent's claim, if it holds one (a change of mind on the way, or at the place). */

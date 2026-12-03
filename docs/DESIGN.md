@@ -60,5 +60,9 @@ behind the clock slows instead of minds getting dumber. Caps: ~150 relations, a 
 - Done: the sim core (tables in shared memory, the think/commit tick, seeded commit order, thread pool), the choice
   layer for test agents with needs in closed form, the headless runner, determinism tests, guards, the gate.
 - Done: the browser view (WebGPU, eagle-eye camera, speeds from pause to 1000x) drawing the agents from shared memory.
-- Next: the cognition testbed
-  (all five layers with synthetic work, measured at 10,000 agents, and the "dragon storm" burst).
+- Done: the cognition testbed (`npm run testbed`, in CI): all five layers on their clocks at 10,000 agents, the
+  "dragon storm" (three passes and a roar: ~5,000 frights, a burst of ~800 minds replanning at once, served by the
+  deliberation queue within 2 game minutes), every budget checked (docs/CHECKS.md). Measured on 4 cores: about 2 s
+  per game day, the slowest tick 11 ms, each layer far under its budget. `--burn` adds the budgets' worth of busy
+  work per thought, standing in for the full minds to come.
+- M0 is done with that; next is M1, the land.

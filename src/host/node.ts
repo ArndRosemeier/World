@@ -5,6 +5,7 @@
 import { Worker } from 'node:worker_threads';
 import { ThreadPool, type ThreadHandle } from '../sim/pool';
 import type { SimState } from '../sim/state';
+import type { ThinkOptions } from '../sim/think';
 
 function nodeThread(): ThreadHandle {
   const w = new Worker(new URL('./thinker.node.ts', import.meta.url), { execArgv: ['--import', 'tsx'] });
@@ -18,6 +19,6 @@ function nodeThread(): ThreadHandle {
 }
 
 /** A pool of `n` shards: one on this thread, the others on worker threads. */
-export function nodePool(state: SimState, n: number): Promise<ThreadPool> {
-  return ThreadPool.start(state, n, nodeThread);
+export function nodePool(state: SimState, n: number, options: ThinkOptions = {}): Promise<ThreadPool> {
+  return ThreadPool.start(state, n, nodeThread, options);
 }

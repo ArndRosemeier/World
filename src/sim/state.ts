@@ -1,9 +1,12 @@
 /**
- * The simulation's state: three tables (agents, places, the clock) that every thread sees.
+ * The simulation's state: tables that every thread sees.
  *
- * Mutate only via the commit (commit.ts) and the genesis (genesis.ts): they alone call `mutable`
- * (tools/guards/rules.json). Everything else, the thinkers on their threads and the view included, gets the
- * read-only columns of `SimState`, and the type system refuses a write to them.
+ *  - Public tables (agents, places, clock, dragons): written only by the commit (commit.ts) and the genesis
+ *    (genesis.ts), the only callers of `mutable` (tools/guards/rules.json). Everything else, the thinkers on their
+ *    threads and the view included, gets their read-only columns, and the type system refuses a write to them.
+ *  - The minds table: each agent's private mind (slow layers' clocks, plan, relations, memories, inbox). During the
+ *    think phase an agent's own thinker writes its row (and nobody else reads it); during the commit the commit may
+ *    write any row. `ownMind` hands out the writable columns (rules.json).
  */
 import { NEEDS } from './needs';
 import { allocateTable, columns, type Columns, type Frozen } from './table';
@@ -39,6 +42,8 @@ export const AGENT = {
   refused: 'i32',
   /** Intents applied so far: the agent's random stream is (seed, agent, thinks). */
   thinks: 'u32',
+  /** The band it was born into (agents of a band are contiguous ids). */
+  band: 'u32',
   /** Walking speed, m/s. */
   speed: 'f32',
   needAt: ['f64', NEEDS],
@@ -65,12 +70,71 @@ export const PLACE = {
   regrow: 'f32',
 } as const;
 
-/** The clock. Mutate only via commit.ts. */
+/**
+ * Deliberation slots granted per tick, for the whole world (commit.ts): a plan costs 1, a plan with a reflection 8.
+ * Counted in thoughts, not wall time, so the world is the same on any machine; when more minds want to deliberate
+ * than fit, the rest wait for later ticks (thinking takes game time).
+ */
+export const DELIBERATION_UNITS = 40;
+
+/** The clock, and the deliberation slots granted for the coming tick. Mutate only via commit.ts. */
 export const CLOCK = {
   /** Game time of the next tick's start. */
   t: 'f64',
   /** Ticks committed. */
   tick: 'f64',
+  /** The agents granted a slot for the coming tick (their mind's `granted` is 1), and how many. */
+  grants: ['i32', DELIBERATION_UNITS],
+  grantCount: 'u16',
+} as const;
+
+/** Relations an agent keeps (the design's cap: ~150). */
+export const RELATIONS = 150;
+/** Memories an agent keeps between reflections (a ring). */
+export const MEMORIES = 192;
+/** Messages that can wait in an agent's inbox (older ones are dropped). */
+export const INBOX = 8;
+/** Personality traits: sociability, boldness, thrift, curiosity, each in [0, 1]. */
+export const TRAITS = 4;
+export const SOCIABILITY = 0, BOLDNESS = 1, THRIFT = 2, CURIOSITY = 3;
+
+/**
+ * An agent's private mind: the clocks and results of the slow layers (3 plan, 4 social, 5 reflection), its relations,
+ * memories and inbox. Written by the agent's own thinker during think, and by the commit; read by nobody else during
+ * think. Mutate only via `ownMind` (the layers in src/sim/mind, think.ts, commit.ts, genesis.ts).
+ */
+export const MIND = {
+  /** The earliest of `due` and the slow layers' clocks: the think phase looks at this one number (`rewake`). */
+  wake: 'f64',
+  nextPlan: 'f64', nextSocial: 'f64', nextReflect: 'f64',
+  /** Each slow layer's thoughts so far: its random stream is (seed ^ layer salt, agent, count). */
+  plans: 'u32', socials: 'u32', reflections: 'u32',
+  /** 1 while the commit has granted this agent a deliberation slot for the coming tick (plan, and reflection if due). */
+  granted: 'u8',
+  /** When the agent first asked for the slot it is still waiting for, game seconds; -1 while it is not waiting. */
+  askedAt: 'f64',
+  /** The standing intention from the plan layer: where to meet each need. */
+  planPlace: ['i32', NEEDS],
+  /** Places others told it about, per need. */
+  heard: ['i32', NEEDS],
+  relId: ['i32', RELATIONS], relAffinity: ['f32', RELATIONS], relSeen: ['f32', RELATIONS],
+  relCount: 'u16',
+  memKind: ['u8', MEMORIES], memPlace: ['i32', MEMORIES], memTime: ['f32', MEMORIES], memSalience: ['f32', MEMORIES],
+  /** Next slot of the ring, and how many slots hold a memory. */
+  memHead: 'u16', memCount: 'u16',
+  inSender: ['i32', INBOX], inNeed: ['u8', INBOX], inPlace: ['i32', INBOX],
+  inCount: 'u8',
+  traits: ['f32', TRAITS],
+  /** When it last saw a dragon close (written by the commit), and where the dragon was. */
+  alarm: 'f64', alarmX: 'f32', alarmZ: 'f32',
+} as const;
+
+/**
+ * A dragon's flight: from (x0, z0) at t0 to (x1, z1) at `speed` m/s; whoever is within `radius` as it passes takes
+ * fright. The testbed's burst of thought (the "dragon storm"). Mutate only via commit.ts and genesis.ts.
+ */
+export const DRAGON = {
+  t0: 'f64', x0: 'f64', z0: 'f64', x1: 'f64', z1: 'f64', speed: 'f32', radius: 'f32',
 } as const;
 
 /** Whether each place kind is used up by meeting its need (food is; a spring and a shelter are not). */
@@ -83,45 +147,70 @@ export interface SharedState {
   readonly size: number;
   readonly agentCount: number;
   readonly placeCount: number;
+  readonly dragonCount: number;
   readonly agents: ArrayBufferLike;
   readonly places: ArrayBufferLike;
   readonly clock: ArrayBufferLike;
+  readonly minds: ArrayBufferLike;
+  readonly dragons: ArrayBufferLike;
 }
 
-const MUTABLE = new WeakMap<SimState, { agents: Columns<typeof AGENT>; places: Columns<typeof PLACE>; clock: Columns<typeof CLOCK> }>();
+/** The writable public tables (commit and genesis only). */
+export interface PublicColumns {
+  agents: Columns<typeof AGENT>;
+  places: Columns<typeof PLACE>;
+  clock: Columns<typeof CLOCK>;
+  dragons: Columns<typeof DRAGON>;
+}
+export type MindColumns = Columns<typeof MIND>;
+
+const MUTABLE = new WeakMap<SimState, PublicColumns>();
+const MINDS = new WeakMap<SimState, MindColumns>();
 
 export class SimState {
   readonly seed: number;
   readonly size: number;
   readonly agentCount: number;
   readonly placeCount: number;
+  readonly dragonCount: number;
   readonly agents: Frozen<typeof AGENT>;
   readonly places: Frozen<typeof PLACE>;
   readonly clock: Frozen<typeof CLOCK>;
+  readonly dragons: Frozen<typeof DRAGON>;
+  /** Read-only view of the minds, for reports and the view (never read another agent's row during think). */
+  readonly minds: Frozen<typeof MIND>;
 
   constructor(readonly shared: SharedState) {
     this.seed = shared.seed >>> 0;
     this.size = shared.size;
     this.agentCount = shared.agentCount;
     this.placeCount = shared.placeCount;
-    const m = {
+    this.dragonCount = shared.dragonCount;
+    const m: PublicColumns = {
       agents: columns(AGENT, shared.agents, shared.agentCount),
       places: columns(PLACE, shared.places, shared.placeCount),
       clock: columns(CLOCK, shared.clock, 1),
+      dragons: columns(DRAGON, shared.dragons, shared.dragonCount),
     };
     MUTABLE.set(this, m);
+    const minds = columns(MIND, shared.minds, shared.agentCount);
+    MINDS.set(this, minds);
     this.agents = m.agents;
     this.places = m.places;
     this.clock = m.clock;
+    this.dragons = m.dragons;
+    this.minds = minds;
   }
 
   /** A new, zeroed state. `shared`: in SharedArrayBuffers, for worker threads. */
-  static allocate(seed: number, size: number, agentCount: number, placeCount: number, shared: boolean): SimState {
+  static allocate(seed: number, size: number, agentCount: number, placeCount: number, dragonCount: number, shared: boolean): SimState {
     return new SimState({
-      seed, size, agentCount, placeCount,
+      seed, size, agentCount, placeCount, dragonCount,
       agents: allocateTable(AGENT, agentCount, shared),
       places: allocateTable(PLACE, placeCount, shared),
       clock: allocateTable(CLOCK, 1, shared),
+      minds: allocateTable(MIND, agentCount, shared),
+      dragons: allocateTable(DRAGON, dragonCount, shared),
     });
   }
 
@@ -131,9 +220,29 @@ export class SimState {
   }
 }
 
-/** The writable columns. Only commit.ts and genesis.ts may call this (tools/guards/rules.json). */
-export function mutable(s: SimState): { agents: Columns<typeof AGENT>; places: Columns<typeof PLACE>; clock: Columns<typeof CLOCK> } {
+/** The writable public columns. Only commit.ts and genesis.ts may call this (tools/guards/rules.json). */
+export function mutable(s: SimState): PublicColumns {
   return MUTABLE.get(s)!;
+}
+
+/**
+ * The writable minds. During think, write only the rows of the agents being thought (each agent's own mind); the
+ * commit and the genesis may write any row (tools/guards/rules.json).
+ */
+export function ownMind(s: SimState): MindColumns {
+  return MINDS.get(s)!;
+}
+
+/**
+ * Sets agent `i`'s `wake` to the earliest of its `due` and its slow layers' clocks. Whoever changes one of those
+ * calls it after: the commit for an agent it touched, the thinker after an agent's think, the genesis.
+ */
+export function rewake(m: MindColumns, due: ArrayLike<number>, i: number): void {
+  let w = due[i]!;
+  if (m.nextSocial[i]! < w) w = m.nextSocial[i]!;
+  if (m.nextPlan[i]! < w) w = m.nextPlan[i]!;
+  if (m.nextReflect[i]! < w) w = m.nextReflect[i]!;
+  m.wake[i] = w;
 }
 
 /** Where agent `i` is at time `t`, written into `out` ([x, z]). The one reading of a leg. */
@@ -144,6 +253,12 @@ export function positionAt(a: Frozen<typeof AGENT>, i: number, t: number, out: F
   const f = (t - t0) / (t1 - t0);
   out[0] = a.x0[i]! + (a.x1[i]! - a.x0[i]!) * f;
   out[1] = a.z0[i]! + (a.z1[i]! - a.z0[i]!) * f;
+}
+
+/** The squared distance from place `j` to (x, z), m². */
+export function placeDistance2(p: Frozen<typeof PLACE>, j: number, x: number, z: number): number {
+  const dx = p.x[j]! - x, dz = p.z[j]! - z;
+  return dx * dx + dz * dz;
 }
 
 /** A place's stock at time `t` (times before its last change read as that change). */

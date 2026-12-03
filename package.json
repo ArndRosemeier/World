@@ -15,6 +15,7 @@
     "test": "node --import tsx --test \"test/*.test.ts\" \"tools/**/*.test.mjs\"",
     "guards": "node tools/guards/guards.mjs",
     "sim": "node --import tsx tools/sim/headless.ts",
+    "testbed": "node --import tsx tools/sim/headless.ts --agents 10000 --days 2 --storm 30 --check",
     "gate": "bash scripts/gate.sh",
     "shot": "node tools/shot/shot.mjs"
   },
