@@ -46,7 +46,13 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
 | intents | `src/sim/intents.ts` `Intents` | per shard; slot 0 = count; rows [agent, kind, a, b, time] |
 | shared buffers | `src/sim/table.ts` `newBuffer` | shared for threads, plain for one-thread runs |
 | the state hash | `src/sim/hash.ts` `stateHash` | FNV over every word of the three tables |
-| threads | `src/host/node.ts` `nodePool` | workers run the TS source through tsx |
+| threads | `src/host/node.ts` `nodePool`, `src/host/web.ts` `webPool` | Node workers run the TS source through tsx; Web Workers are bundled by Vite (nested in the simulation worker) |
+| the simulation worker | `src/host/sim.worker.ts`, started by `startWorld` (`src/host/web.ts`) | makes the world, thinks shard 0, commits, runs up to the view's target and sleeps |
+| view ↔ simulation | `src/host/link.ts` `Link` | shared block: the target time, the stats, a sequence counter (odd while a commit writes) for `readConsistent` |
+| the eye | `src/app/camera.ts` `EagleCamera` | zoom to the cursor from 4 m to 60 km, pan by grabbing the ground, turn and tilt |
+| what is drawn | `src/app/view.ts` `WorldView` | agents and places as instanced markers, sized by `markerScale` to stay a few pixels wide |
+| materials | `src/app/materials.ts` `KINDS` | every material is a Stage kind (warmed before the first frame) |
+| the page's error surface | `src/app/main.ts` `showError` | a panel over the view; uncaught errors and rejections land there |
 | time | `src/sim/time.ts` | `TICK` = 5 game s; 1x = 60 game s per real s |
 
 ## Traps
@@ -58,6 +64,13 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
   the agent's time. Rules that both read (`hasRoom`) must be one function.
 - **Commit order is not id order.** Tests that expect "agent 3 wins" must check either agent.
 - The browser's main thread may not `Atomics.wait`: the `ThreadPool` caller must be a worker there.
+- **`Stage.add` needs the render loop running.** Builds take turns under the Stage's cap, which frees a turn per
+  frame (`stage.frame()`); awaiting the adds before starting the loop waits forever.
+- **The display clock never runs ahead of the simulation** (`main.ts`): when the simulation is behind, time slows and
+  the HUD says so. The view draws at the display time from legs committed up to the simulation time, so an agent
+  that started a new leg after the display time is drawn at its start (a lead of two ticks keeps that small).
+- **WebGPU in the cloud container** works only through SwiftShader on Vulkan (`tools/shot/shot.mjs` flags); other
+  flag sets lose the device after a few frames.
 
 ## Known debt
 

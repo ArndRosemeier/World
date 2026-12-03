@@ -13,10 +13,16 @@ export interface RunStats extends CommitStats {
   commitMs: number;
 }
 
+/** Called around each commit: a reader on another thread can tell a state being written (host/link.ts). */
+export interface CommitGuard {
+  beginCommit(): void;
+  endCommit(): void;
+}
+
 export class Sim {
   readonly stats: RunStats = { ...emptyStats(), ticks: 0, thinkMs: 0, commitMs: 0 };
 
-  constructor(readonly state: SimState, readonly pool: ThinkPool) {}
+  constructor(readonly state: SimState, readonly pool: ThinkPool, private readonly guard?: CommitGuard) {}
 
   /** Game time of the next tick's start: everything before it is settled. */
   get t(): number {
@@ -28,7 +34,12 @@ export class Sim {
     const t0 = performance.now();
     this.pool.think();
     const t1 = performance.now();
-    commit(this.state, this.pool.shards, this.stats);
+    this.guard?.beginCommit();
+    try {
+      commit(this.state, this.pool.shards, this.stats);
+    } finally {
+      this.guard?.endCommit();
+    }
     this.stats.commitMs += performance.now() - t1;
     this.stats.thinkMs += t1 - t0;
     this.stats.ticks++;

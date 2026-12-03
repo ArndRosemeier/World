@@ -59,5 +59,6 @@ behind the clock slows instead of minds getting dumber. Caps: ~150 relations, a 
 
 - Done: the sim core (tables in shared memory, the think/commit tick, seeded commit order, thread pool), the choice
   layer for test agents with needs in closed form, the headless runner, determinism tests, guards, the gate.
-- Next: the browser view (WebGPU, eagle-eye camera, time slider) reading the simulation; then the cognition testbed
+- Done: the browser view (WebGPU, eagle-eye camera, speeds from pause to 1000x) drawing the agents from shared memory.
+- Next: the cognition testbed
   (all five layers with synthetic work, measured at 10,000 agents, and the "dragon storm" burst).
