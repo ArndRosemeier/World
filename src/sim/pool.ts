@@ -6,16 +6,24 @@
  * Either way the intents come out the same (test/determinism.test.ts), so the number of threads is a speed setting,
  * never a world setting.
  */
-import { Intents } from './intents';
+import { Intents, PER_AGENT } from './intents';
 import { PlaceIndex } from './places';
 import { SimState, type SharedState } from './state';
-import { Thinker } from './think';
+import { LAYER_STATS, Thinker, type ThinkOptions } from './think';
 
 export interface ThinkPool {
   readonly shards: readonly Intents[];
   /** Runs the think phase for the tick starting at the state's clock; blocks until every shard is done. */
   think(): void;
+  /** Calls and milliseconds per layer, summed over the shards (think.ts LAYERS). */
+  layerStats(): Float64Array;
   dispose(): void;
+}
+
+function sumStats(parts: readonly Float64Array[]): Float64Array {
+  const out = new Float64Array(LAYER_STATS);
+  for (const p of parts) for (let k = 0; k < LAYER_STATS; k++) out[k]! += p[k]!;
+  return out;
 }
 
 /** The agent range [lo, hi) of each of `n` shards. */
@@ -31,14 +39,18 @@ export class LocalPool implements ThinkPool {
   private readonly ranges: [number, number][];
   private readonly thinker: Thinker;
 
-  constructor(state: SimState, shards = 1) {
+  constructor(state: SimState, shards = 1, opts: ThinkOptions = {}) {
     this.ranges = shardRanges(state.agentCount, shards);
-    this.shards = this.ranges.map(([lo, hi]) => new Intents(Intents.allocate(hi - lo, false)));
-    this.thinker = new Thinker(state, new PlaceIndex(state));
+    this.shards = this.ranges.map(([lo, hi]) => new Intents(Intents.allocate((hi - lo) * PER_AGENT, false)));
+    this.thinker = new Thinker(state, new PlaceIndex(state), undefined, opts);
   }
 
   think(): void {
     this.ranges.forEach(([lo, hi], s) => this.thinker.shard(lo, hi, this.shards[s]!));
+  }
+
+  layerStats(): Float64Array {
+    return sumStats([this.thinker.stats]);
   }
 
   dispose(): void {}
@@ -61,6 +73,9 @@ export interface ThinkerInit {
   readonly hi: number;
   readonly control: SharedArrayBuffer;
   readonly error: SharedArrayBuffer;
+  /** The thread's layer stats (LAYER_STATS float64). */
+  readonly stats: SharedArrayBuffer;
+  readonly options: ThinkOptions;
 }
 
 /** A thread as the pool needs it: Node's Worker and the browser's Worker are both wrapped into this (src/host). */
@@ -87,28 +102,36 @@ export class ThreadPool implements ThinkPool {
     private readonly threads: ThreadHandle[],
     control: SharedArrayBuffer,
     error: SharedArrayBuffer,
+    private readonly stats: Float64Array[],
   ) {
     this.control = new Int32Array(control);
     this.error = new Uint8Array(error);
   }
 
-  static async start(state: SimState, n: number, spawn: (index: number) => ThreadHandle): Promise<ThreadPool> {
+  static async start(state: SimState, n: number, spawn: (index: number) => ThreadHandle, options: ThinkOptions = {}): Promise<ThreadPool> {
     if (!(state.shared.agents instanceof SharedArrayBuffer)) throw new Error('ThreadPool: the state must live in SharedArrayBuffers (genesis with shared: true)');
     if (!(n >= 1)) throw new Error(`ThreadPool: needs at least one shard, got ${n}`);
     const control = new SharedArrayBuffer(CONTROL_INTS * 4), error = new SharedArrayBuffer(ERR_BYTES);
     const ranges = shardRanges(state.agentCount, n);
-    const buffers = ranges.map(([lo, hi]) => Intents.allocate(hi - lo, true));
+    const buffers = ranges.map(([lo, hi]) => Intents.allocate((hi - lo) * PER_AGENT, true));
+    const statBuffers = ranges.map(() => new SharedArrayBuffer(LAYER_STATS * 8));
     const threads = ranges.slice(1).map((_, s) => spawn(s + 1));
     const ready = threads.map((t) => t.ready());
-    threads.forEach((t, s) => t.post({ state: state.shared, intents: buffers[s + 1]!, lo: ranges[s + 1]![0], hi: ranges[s + 1]![1], control, error }));
+    threads.forEach((t, s) => t.post({ state: state.shared, intents: buffers[s + 1]!, lo: ranges[s + 1]![0], hi: ranges[s + 1]![1], control, error, stats: statBuffers[s + 1]!, options }));
     try {
       await Promise.all(ready);
     } catch (err) {
       for (const t of threads) t.terminate();
       throw err;
     }
-    const local = { thinker: new Thinker(state, new PlaceIndex(state)), lo: ranges[0]![0], hi: ranges[0]![1] };
-    return new ThreadPool(buffers.map((b) => new Intents(b)), local, threads, control, error);
+    const stats = statBuffers.map((b) => new Float64Array(b));
+    const local = { thinker: new Thinker(state, new PlaceIndex(state), stats[0], options), lo: ranges[0]![0], hi: ranges[0]![1] };
+    return new ThreadPool(buffers.map((b) => new Intents(b)), local, threads, control, error, stats);
+  }
+
+  /** Read between ticks (the threads write their stats during think). */
+  layerStats(): Float64Array {
+    return sumStats(this.stats);
   }
 
   think(): void {
@@ -148,7 +171,7 @@ export class ThreadPool implements ThinkPool {
  */
 export function serveThinker(init: ThinkerInit, ready: () => void): void {
   const state = new SimState(init.state);
-  const thinker = new Thinker(state, new PlaceIndex(state));
+  const thinker = new Thinker(state, new PlaceIndex(state), new Float64Array(init.stats), init.options);
   const out = new Intents(init.intents);
   const c = new Int32Array(init.control), err = new Uint8Array(init.error);
   let epoch = Atomics.load(c, EPOCH);

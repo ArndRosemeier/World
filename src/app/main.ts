@@ -1,12 +1,13 @@
 /**
  * The page: starts the simulation worker, draws the world from shared memory, and steers time.
  *
- * URL options: ?seed=1&agents=10000&shards=4&speed=1 (speed: 0, 1, 10, 100, 1000)&eye=x,z,distance[,heading,tilt].
+ * URL options: ?seed=1&agents=10000&shards=4&speed=1 (speed: 0, 1, 10, 100, 1000)&eye=x,z,distance[,heading,tilt]
+ * &storm=H (the testbed's dragon storm, H game hours in).
  */
 import { createRenderer, GraphicsUnavailable, Stage } from '@futuremagic/stage';
 import { Color, DirectionalLight, HemisphereLight, Scene } from 'three/webgpu';
 import { startWorld } from '../host/web';
-import { DAY, GAME_SECONDS_PER_REAL_SECOND, TICK } from '../sim/time';
+import { DAY, GAME_SECONDS_PER_REAL_SECOND, HOUR, TICK } from '../sim/time';
 import { EagleCamera } from './camera';
 import { KINDS } from './materials';
 import { WorldView } from './view';
@@ -51,13 +52,14 @@ async function main(): Promise<void> {
   const seed = option('seed', 1), agents = option('agents', 10_000);
   const shards = option('shards', Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)));
   let speedIndex = Math.max(0, SPEEDS.indexOf(option('speed', 1) as (typeof SPEEDS)[number]));
+  const storm = new URLSearchParams(location.search).has('storm') ? option('storm', 0) : undefined;
 
   const canvas = $<HTMLCanvasElement>('view');
   const status = $('status');
   status.textContent = 'Starting the world…';
   const [{ renderer }, world] = await Promise.all([
     createRenderer(canvas, { backends: 'webgpu', depth: 'reversed', tone: 'agx' }),
-    startWorld({ seed, agents, shards }),
+    startWorld({ seed, agents, shards, ...(storm === undefined ? {} : { storm }) }),
   ]);
   world.failed.catch((e) => showError('The simulation stopped', e));
 
@@ -89,7 +91,7 @@ async function main(): Promise<void> {
   await stage.warmUp();
   // Added once their shaders are built; the builds take turns under the Stage's cap, which frees a turn each frame,
   // so the loop below must already be running (awaiting the adds here would wait forever).
-  Promise.all([stage.add(view.ground), stage.add(view.places), stage.add(view.agents)]).catch((e) => showError('The view could not be built', e));
+  Promise.all(view.meshes().map((m) => stage.add(m))).catch((e) => showError('The view could not be built', e));
 
   // Time: the display clock runs at the chosen speed but never ahead of the simulation (when the simulation falls
   // behind, the clock slows rather than the world).
@@ -125,7 +127,8 @@ async function main(): Promise<void> {
       `${clockText(shown)}  ·  ${speed === 0 ? 'paused' : `${speed}x`}${speed > 0 && actual < speed * 0.9 ? ` (running at ${actual.toFixed(actual < 10 ? 1 : 0)}x: the simulation is behind)` : ''}\n` +
       `${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places · ${shards} shards · ${fps.toFixed(0)} fps\n` +
       `ticks ${st.ticks.toLocaleString('en')} · think ${(st.thinkMs / Math.max(1, st.ticks) * 1000).toFixed(0)} µs/tick · commit ${(st.commitMs / Math.max(1, st.ticks) * 1000).toFixed(0)} µs/tick${torn ? ` · ${torn} torn reads` : ''}\n` +
-      `eye at ${eye.height < 1000 ? `${eye.height.toFixed(0)} m` : `${(eye.height / 1000).toFixed(1)} km`}`;
+      `eye at ${eye.height < 1000 ? `${eye.height.toFixed(0)} m` : `${(eye.height / 1000).toFixed(1)} km`}` +
+      (storm === undefined ? '' : `\ndragon storm from ${clockText(storm * HOUR)}${view.frightened ? ` · ${view.frightened.toLocaleString('en')} running from it` : ''}`);
     stage.frame();
     renderer.render(scene, eye.camera);
   });

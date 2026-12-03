@@ -1,16 +1,21 @@
 /**
- * The think phase (layer 2, choice): every agent due in [t, t + TICK) thinks against the frozen state at t and
- * appends one intent. Pure: it reads the state and writes only its shard's intents, so shards can think on any
- * number of threads and the result is the same.
+ * The think phase: every agent due in [t, t + TICK) thinks against the frozen state at t. Its slow layers think first
+ * when their clocks say so (5 reflection and 3 plan when the commit granted a deliberation slot, 4 social), then
+ * layer 2, choice, when the agent is due, which appends its one intent. Each agent writes only its own mind row; the
+ * public tables it only reads. So shards can think on any number of threads and the world is the same.
  *
- * The choice itself is a utility pick: each need scores the free places of its kind near the agent (urgency,
- * distance, a seeded jitter); roaming and waiting compete at a low fixed score.
+ * The choice is a utility pick: each need scores the free places of its kind near the agent (urgency, distance,
+ * the plan's favourite, a seeded jitter); roaming and waiting compete at a low fixed score. A fresh fright (a dragon)
+ * overrides it all: the agent runs.
  */
-import { BEGIN, FINISH, GO, Intents, ROAM, WAIT } from './intents';
+import { BEGIN, DELIBERATE, FINISH, GO, Intents, ROAM, WAIT } from './intents';
+import { Planner } from './mind/plan';
+import { Reflector } from './mind/reflect';
+import { Socializer } from './mind/social';
 import { MEET_SECONDS, NEEDS, needLevel } from './needs';
 import type { PlaceIndex } from './places';
 import { agentRandom } from './random';
-import { ACT, hasRoom, IDLE, NONE, positionAt, TRAVEL, type SimState } from './state';
+import { ACT, BOLDNESS, hasRoom, IDLE, NONE, ownMind, placeDistance2, positionAt, rewake, TRAITS, TRAVEL, type SimState } from './state';
 import { TICK } from './time';
 
 /** How far an agent looks for a place, metres. */
@@ -23,6 +28,26 @@ const IDLE_SCORE = 0.12;
 const MIN_URGENCY = 0.04;
 /** A need this urgent means its act (and how long it takes) is coming: foresight looks that far ahead. */
 const FORESIGHT_URGENCY = 0.25;
+/** How much more the plan's chosen place appeals than another. */
+const PLAN_BONUS = 1.25;
+/** For this long after a fright, an agent that has not yet run away runs, game seconds. */
+export const FLEE_SECONDS = 600;
+
+/** The five layers, in the order of the stats (`LayerStats`). */
+export const LAYERS = ['reflex', 'choice', 'plan', 'social', 'reflection'] as const;
+export const L_REFLEX = 0, L_CHOICE = 1, L_PLAN = 2, L_SOCIAL = 3, L_REFLECT = 4;
+/** Each layer's budget per thought, microseconds (docs/DESIGN.md, "Minds"; the testbed checks them). */
+export const LAYER_BUDGET_US: readonly number[] = [2, 30, 1_000, 50, 10_000];
+/** Per thinker: calls per layer, then milliseconds per layer. */
+export const LAYER_STATS = 2 * LAYERS.length;
+
+export interface ThinkOptions {
+  /**
+   * Extra work per call of each layer, microseconds (index = layer): the testbed's stand-in for the full minds to
+   * come, so the engine is measured at the design's budgets. Burns time only; the world is the same with or without.
+   */
+  readonly burnUs?: readonly number[];
+}
 
 /** Scratch for one thinker (one per thread). */
 export class Thinker {
@@ -36,22 +61,68 @@ export class Thinker {
   private agent = 0;
   private thinks = 0;
   private refused = NONE;
+  private planned = NONE;
+  private readonly planner: Planner;
+  private readonly socializer: Socializer;
+  private readonly reflector: Reflector;
+  /** Calls and milliseconds per layer (LAYER_STATS numbers; shared with the pool when on a thread). */
+  readonly stats: Float64Array;
+  private readonly burn: readonly number[];
 
-  constructor(readonly state: SimState, readonly index: PlaceIndex) {}
+  constructor(readonly state: SimState, readonly index: PlaceIndex, stats?: Float64Array, opts: ThinkOptions = {}) {
+    this.planner = new Planner(state, index);
+    this.socializer = new Socializer(state);
+    this.reflector = new Reflector(state);
+    this.stats = stats ?? new Float64Array(LAYER_STATS);
+    if (this.stats.length < LAYER_STATS) throw new Error(`Thinker: stats need ${LAYER_STATS} slots`);
+    this.burn = opts.burnUs ?? [];
+  }
 
-  /** Think for agents [lo, hi) due before the end of the tick that starts at the state's clock. */
+  /** Think for agents [lo, hi) whose layers are due before the end of the tick that starts at the state's clock. */
   shard(lo: number, hi: number, out: Intents): void {
-    const due = this.state.agents.due, t = this.state.t, end = t + TICK;
+    const s = this.state, a = s.agents, due = a.due, m = s.minds, own = ownMind(s), t = s.t, end = t + TICK;
     out.clear();
     for (let i = lo; i < hi; i++) {
+      if (m.wake[i]! >= end) continue;
+      if (m.nextPlan[i]! < end || m.nextReflect[i]! < end) {
+        if (m.granted[i]) {
+          positionAt(a, i, t, this.pos);
+          let t0 = performance.now();
+          if (m.nextReflect[i]! < end) { this.reflector.reflect(i, t); this.done(L_REFLECT, t0); t0 = performance.now(); }
+          this.planner.plan(i, t, this.pos[0]!, this.pos[1]!);
+          this.done(L_PLAN, t0);
+        } else out.push(i, DELIBERATE, 0, 0, t);
+      }
+      if (m.nextSocial[i]! < end) {
+        const tau = Math.max(m.nextSocial[i]!, t);
+        positionAt(a, i, tau, this.pos);
+        const t0 = performance.now();
+        this.socializer.socialize(i, tau, this.pos[0]!, this.pos[1]!, out);
+        this.done(L_SOCIAL, t0);
+      }
       const d = due[i]!;
-      if (d < end) this.one(i, d > t ? d : t, out);
+      if (d < end) {
+        const t0 = performance.now();
+        this.one(i, d > t ? d : t, out);
+        this.done(L_CHOICE, t0);
+      }
+      rewake(own, due, i);
     }
   }
 
-  /** One agent's thought at time `tau`. */
+  /** Counts a layer's thought that started at `t0` (and burns the testbed's extra work for it). */
+  private done(layer: number, t0: number): void {
+    const extra = this.burn[layer] ?? 0;
+    if (extra > 0) for (const until = t0 + extra / 1000; performance.now() < until;);
+    this.stats[layer]! += 1;
+    this.stats[LAYERS.length + layer]! += performance.now() - t0;
+  }
+
+  /** One agent's choice at time `tau`. */
   private one(i: number, tau: number, out: Intents): void {
-    const a = this.state.agents, mode = a.mode[i]!;
+    const a = this.state.agents, mode = a.mode[i]!, m = this.state.minds;
+    // A fresh fright overrides everything, until it has run (a leg started after the fright).
+    if (tau - m.alarm[i]! < FLEE_SECONDS && a.t0[i]! < m.alarm[i]!) { this.flee(i, tau, out); return; }
     if (mode === ACT) {
       if (tau >= a.t1[i]!) out.push(i, FINISH, 0, 0, tau);
       else out.push(i, WAIT, a.t1[i]! - tau, 0, tau);
@@ -65,9 +136,20 @@ export class Thinker {
     this.choose(i, tau, out);
   }
 
+  /** Runs from where the dragon was, farther for the less bold. */
+  private flee(i: number, tau: number, out: Intents): void {
+    const s = this.state, a = s.agents, m = s.minds, th = a.thinks[i]!;
+    positionAt(a, i, tau, this.pos);
+    const px = this.pos[0]!, pz = this.pos[1]!;
+    const away = Math.atan2(pz - m.alarmZ[i]!, px - m.alarmX[i]!) + (agentRandom(s.seed, i, th, 4) - 0.5) * 0.8;
+    const dist = (1_000 + 1_000 * agentRandom(s.seed, i, th, 5)) * (1.2 - 0.6 * m.traits[i * TRAITS + BOLDNESS]!);
+    const half = s.size / 2 - 1;
+    out.push(i, ROAM, Math.min(half, Math.max(-half, px + dist * Math.cos(away))), Math.min(half, Math.max(-half, pz + dist * Math.sin(away))), tau);
+  }
+
   /** Layer 2: pick the best errand from where the agent is now. */
   private choose(i: number, tau: number, out: Intents): void {
-    const s = this.state, a = s.agents;
+    const s = this.state, a = s.agents, m = s.minds;
     positionAt(a, i, tau, this.pos);
     this.px = this.pos[0]!; this.pz = this.pos[1]!;
     this.agent = i; this.thinks = a.thinks[i]!; this.refused = a.refused[i]!;
@@ -94,11 +176,14 @@ export class Thinker {
       const u = urg[k]!;
       if (u < MIN_URGENCY || u < this.bestScore) continue;
       this.urgency = u;
+      this.planned = m.planPlace[i * NEEDS + k]!;
       this.index.near(k, this.px, this.pz, SEARCH_RADIUS, this.score);
-      // The place it remembers for this need counts from any distance (a long walk to water it knows beats
-      // roaming blind).
-      const known = a.known[i * NEEDS + k]!;
+      // The places it remembers or was told of count from any distance (a long walk to water it knows beats
+      // roaming blind); the plan's choice is among them.
+      const known = a.known[i * NEEDS + k]!, heard = m.heard[i * NEEDS + k]!;
       if (known !== NONE) this.consider(known, Infinity);
+      if (heard !== NONE && heard !== known) this.consider(heard, Infinity);
+      if (this.planned !== NONE && this.planned !== known && this.planned !== heard) this.consider(this.planned, Infinity);
     }
     if (this.best !== NONE) { out.push(i, GO, this.best, 0, tau); return; }
     const r1 = agentRandom(s.seed, i, this.thinks, 1), r2 = agentRandom(s.seed, i, this.thinks, 2);
@@ -121,14 +206,13 @@ export class Thinker {
     if (j === this.refused) return;
     const p = this.state.places;
     if (!hasRoom(p, j, this.state.t)) return;
-    const dx = p.x[j]! - this.px, dz = p.z[j]! - this.pz;
-    const d = Math.sqrt(dx * dx + dz * dz);
+    const d = Math.sqrt(placeDistance2(p, j, this.px, this.pz));
     if (d > radius) return;
     const jitter = 0.9 + 0.2 * agentRandom(this.state.seed, this.agent, this.thinks, 16 + j);
     // The more pressing the need, the farther the agent will walk for it: the half distance grows from 800 m to
     // about 5.6 km as the urgency goes to 1.
     const u = this.urgency;
-    const s = (u / (1 + d / (HALF_DISTANCE * (1 + 6 * u * u)))) * jitter;
+    const s = (u / (1 + d / (HALF_DISTANCE * (1 + 6 * u * u)))) * jitter * (j === this.planned ? PLAN_BONUS : 1);
     if (s > this.bestScore) { this.bestScore = s; this.best = j; }
   }
 }

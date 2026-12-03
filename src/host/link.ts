@@ -19,6 +19,8 @@ export interface WorldRequest {
   readonly agents: number;
   /** Shards: the worker thinks one, each other gets a thread. */
   readonly shards: number;
+  /** The testbed's dragon storm (sim/events.ts `dragonStorm`), starting this many game hours in; none if left out. */
+  readonly storm?: number;
 }
 
 /** The worker's first answer: the state to draw from and the link's block. */

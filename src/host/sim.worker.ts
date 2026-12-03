@@ -3,9 +3,11 @@
  * sleeps when it is there. Never returns to its event loop once running (it blocks on Atomics), so it reports through
  * the link; an error ends the loop and is posted to the view.
  */
-import { genesis } from '../sim/genesis';
+import { dragonStorm } from '../sim/events';
+import { genesis, MAP_SIZE } from '../sim/genesis';
 import { LocalPool, type ThinkPool } from '../sim/pool';
 import { Sim } from '../sim/sim';
+import { HOUR } from '../sim/time';
 import { Link, type WorldFailed, type WorldReady, type WorldRequest } from './link';
 import { webPool } from './web';
 
@@ -21,7 +23,8 @@ self.addEventListener('message', async (e: MessageEvent<WorldRequest>) => {
   let pool: ThinkPool | undefined;
   try {
     const req = e.data;
-    const state = genesis({ seed: req.seed, agents: req.agents, shared: true });
+    const dragons = req.storm === undefined ? [] : dragonStorm(MAP_SIZE, req.storm * HOUR);
+    const state = genesis({ seed: req.seed, agents: req.agents, shared: true, dragons });
     pool = req.shards > 1 ? await webPool(state, req.shards) : new LocalPool(state, 1);
     const control = Link.newControl(), link = new Link(control);
     const sim = new Sim(state, pool, link);

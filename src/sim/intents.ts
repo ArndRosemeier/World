@@ -17,8 +17,16 @@ export const BEGIN = 3;
 export const FINISH = 4;
 /** Stay where it is for `a` game seconds. */
 export const WAIT = 5;
+/** Tell agent `a` about a place for a need: `b` = place * NEEDS_SLOT + need (the social layer). */
+export const TELL = 6;
+/** Asks for a deliberation slot (its plan or reflection is due); the commit grants slots (commit.ts). */
+export const DELIBERATE = 7;
 
-export const INTENT_NAMES = ['', 'go', 'roam', 'begin', 'finish', 'wait'] as const;
+export const INTENT_NAMES = ['', 'go', 'roam', 'begin', 'finish', 'wait', 'tell', 'deliberate'] as const;
+/** Packing of a TELL's (place, need) into one number. */
+export const NEEDS_SLOT = 8;
+/** Intents one agent may append in one tick: its choice, one word to another agent, and a request to deliberate. */
+export const PER_AGENT = 3;
 
 const ROW = 5;
 
@@ -32,7 +40,7 @@ export class Intents {
     this.capacity = (this.buf.length - 1) / ROW;
   }
 
-  /** A buffer for up to `capacity` intents. */
+  /** A buffer for up to `capacity` intents (a shard of n agents needs n * PER_AGENT). */
   static allocate(capacity: number, shared: boolean): ArrayBufferLike {
     return newBuffer((1 + capacity * ROW) * 8, shared);
   }
@@ -47,7 +55,7 @@ export class Intents {
 
   push(agent: number, kind: number, a: number, b: number, time: number): void {
     const n = this.buf[0]!;
-    if (n >= this.capacity) throw new Error(`intents: shard buffer full (${this.capacity}); an agent thought twice in one tick`);
+    if (n >= this.capacity) throw new Error(`intents: shard buffer full (${this.capacity}); an agent appended more than ${PER_AGENT} intents in one tick`);
     const o = 1 + n * ROW;
     this.buf[o] = agent; this.buf[o + 1] = kind; this.buf[o + 2] = a; this.buf[o + 3] = b; this.buf[o + 4] = time;
     this.buf[0] = n + 1;

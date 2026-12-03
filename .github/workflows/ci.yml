@@ -25,8 +25,8 @@ jobs:
         run: node tools/guards/budget.mjs 30 120 -- npm run typecheck
       - name: Tests and guards
         run: node tools/guards/budget.mjs 55 70 -- npm test
-      - name: A day of 10,000 agents on worker threads
-        run: node tools/guards/budget.mjs 60 120 -- npm run sim -- --agents 10000 --days 1
+      - name: The cognition testbed (10,000 agents, two days, a dragon storm, budgets checked)
+        run: node tools/guards/budget.mjs 60 120 -- npm run testbed
 
   build:
     name: Build
