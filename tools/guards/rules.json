@@ -1,0 +1,21 @@
+{
+  "banned": [
+    { "id": "Math.random", "pattern": "\\bMath\\.random\\s*\\(", "only": [], "why": "every random number comes from the seed: sim/random.ts, or Rng / deriveSeed (@futuremagic/core)" },
+    { "id": "wall clock in the sim", "pattern": "\\b(Date\\.now|new\\s+Date)\\b", "only": [], "why": "game time is the clock table (sim/state.ts); wall time never reaches the state (performance.now only measures)" },
+    { "id": "new WebGPURenderer", "pattern": "\\bnew\\s+(WebGPURenderer|WebGLRenderer)\\b", "only": [], "why": "one renderer, made by createRenderer (@futuremagic/stage)" },
+    { "id": "new Worker", "pattern": "\\bnew\\s+Worker\\s*\\(", "only": ["src/host/"], "why": "threads are made by the hosts (src/host), one kind per platform" },
+    { "id": "mutable", "pattern": "\\bmutable\\s*\\(", "only": ["src/sim/state.ts", "src/sim/commit.ts", "src/sim/genesis.ts"], "why": "the state changes only in the commit (and at genesis): everything else reads SimState's frozen columns (sim/state.ts)" }
+  ],
+  "layers": [
+    { "from": "src/sim", "deny": ["three", "src/app", "src/host", "node:"], "why": "the simulation is pure: the same code thinks in Node workers, Web Workers and tests" },
+    { "from": "src/host", "deny": ["three", "src/app"], "why": "a host only makes threads for the simulation" },
+    { "from": "src/app", "deny": ["node:"], "why": "the app runs in the browser" }
+  ],
+  "duplication": {
+    "roots": {
+      "world": "src",
+      "core": "vendor/assetgenerator/packages/core/src",
+      "stage": "vendor/assetgenerator/packages/stage/src"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+/**
+ * The state hash: one number for the whole state, for "same seed, same world" (local determinism, decision 2).
+ * FNV-1a over every 32-bit word of the agents, places and clock, mixed per table.
+ */
+import { hash32 } from '@futuremagic/core';
+import type { SimState } from './state';
+
+function words(buffer: ArrayBufferLike, h: number): number {
+  const w = new Uint32Array(buffer);
+  for (let i = 0; i < w.length; i++) h = Math.imul(h ^ w[i]!, 0x01000193);
+  return hash32(h);
+}
+
+/** The hash of the state, as 8 hex digits. */
+export function stateHash(state: SimState): string {
+  let h = 0x811c9dc5;
+  h = words(state.shared.agents, h);
+  h = words(state.shared.places, h);
+  h = words(state.shared.clock, h);
+  return (h >>> 0).toString(16).padStart(8, '0');
+}

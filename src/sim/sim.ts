@@ -1,0 +1,41 @@
+/**
+ * The simulation loop: think (in the pool's shards, against the frozen state), then commit (here, in one order).
+ * One `step` is one tick of game time (time.ts).
+ */
+import { commit, emptyStats, type CommitStats } from './commit';
+import type { ThinkPool } from './pool';
+import type { SimState } from './state';
+
+export interface RunStats extends CommitStats {
+  ticks: number;
+  /** Wall milliseconds in the think phase and in the commit. */
+  thinkMs: number;
+  commitMs: number;
+}
+
+export class Sim {
+  readonly stats: RunStats = { ...emptyStats(), ticks: 0, thinkMs: 0, commitMs: 0 };
+
+  constructor(readonly state: SimState, readonly pool: ThinkPool) {}
+
+  /** Game time of the next tick's start: everything before it is settled. */
+  get t(): number {
+    return this.state.t;
+  }
+
+  /** One tick. */
+  step(): void {
+    const t0 = performance.now();
+    this.pool.think();
+    const t1 = performance.now();
+    commit(this.state, this.pool.shards, this.stats);
+    this.stats.commitMs += performance.now() - t1;
+    this.stats.thinkMs += t1 - t0;
+    this.stats.ticks++;
+  }
+
+  /** Steps until the clock reaches `t` (game seconds). */
+  runUntil(t: number): void {
+    while (this.state.t < t) this.step();
+  }
+}

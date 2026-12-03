@@ -1,0 +1,34 @@
+{
+  "name": "world",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A living fantasy world in the browser: a peninsula where plants, animals and peoples live by their own rules, watched from above.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"test/*.test.ts\" \"tools/**/*.test.mjs\"",
+    "guards": "node tools/guards/guards.mjs",
+    "sim": "node --import tsx tools/sim/headless.ts",
+    "gate": "bash scripts/gate.sh"
+  },
+  "dependencies": {
+    "@futuremagic/core": "file:vendor/assetgenerator/packages/core",
+    "@futuremagic/stage": "file:vendor/assetgenerator/packages/stage",
+    "three": "^0.186.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/three": "^0.186.0",
+    "@webgpu/types": "^0.1.64",
+    "playwright": "^1.56.1",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.0",
+    "vite": "^8.3.1"
+  }
+}
