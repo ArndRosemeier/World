@@ -13,7 +13,7 @@ The view draws the ground from 55 km across down to 8 m cells, built by land wor
 ```sh
 git clone --recurse-submodules https://github.com/ArndRosemeier/World && cd World
 npm install
-npm run dev          # http://localhost:5300 (WebGPU, desktop browser)
+npm run dev          # http://localhost:5300 (WebGPU, desktop browser); fetches Actors' body pack the first time (about 440 MB)
 npm run sim -- --agents 10000 --days 3   # headless: a hash and the cost per game day
 npm run testbed      # the cognition testbed: two days with a dragon storm, every budget checked
 bash scripts/gate.sh # typecheck and all tests

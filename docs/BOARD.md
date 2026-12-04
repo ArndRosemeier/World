@@ -3,7 +3,7 @@
 One screen, overwritten in place; true before a report reaches Arnd. Decisions go to the ledger, not here.
 
 ```
-reconciled: branch claude/project-thread-aqhn7e (stores keep, every people gated, ledger row 32) · 2026-12-04
+reconciled: branch claude/project-thread-aqhn7e (people's bodies near the eye, ledger row 33) · 2026-12-04
 
 DONE  | M0 | sim core, headless runner, view, cognition testbed (npm run testbed, in CI) | src=docs/DESIGN.md
 DONE  | M1 | @futuremagic/land (AssetGenerator #225, #226), MasterWorld on it (#606, golden unchanged), the peninsula, places on land, ground tiles in the view, eye to 60 km | src=docs/DESIGN.md
@@ -15,7 +15,8 @@ DONE  | M3 | first animals: 15 kinds (beasts and birds) living from the fields a
 QUEUE | M3+ | the library's animal models near the eye (WildMesh3D from PrivateAssets, loaded at run time with a licence note; never in this repo) | src=ledger row 21
 DONE  | M4 | first people: five peoples (humans, dwarves, elves, halflings, orcs) as data, factions and standings, bands that gather, hunt and move by need, villages with huts, stores and fields from needs alone; living and history agree (test/people.test.ts); the gate on seeds 1–4 (villages from year 2, 11–14 late; in CI, a job per seed); camps, villages, crops and people on the map, huts and people in 3D | src=docs/DESIGN.md
 QUEUE | M4+ | farm animals, with the settlements | src=ledger row 22
-QUEUE | M4+ | Actors' bodies for the people near the eye (races by name; children the adult body with child proportions) | src=ledger row 26
+DONE  | M4+ | the people near the eye as Actors' crowd figures: five races, men, women and children, dressed and walking, working, resting (Actors 0.39.3) | src=ledger row 33
+QUEUE | M4+ | huts as models near the eye (the blocks hide the people up close) | src=ledger row 33
 DONE  | fix | stores under a roof keep (a sixth spoils in a year, not 70 %): the dwarves hold (72–85 to 70–133 after 50 years); the gate checks every people against its own start | src=ledger row 32
 QUEUE | tune | the elves drift down on three seeds (65–82 % of their start after 50 years, under one elf generation); the humans triple on seed 2 | src=ledger row 32
 QUEUE | v2 | standings that change with contact, feuds and raids (conflict); trade (economy) | src=ledger row 27
