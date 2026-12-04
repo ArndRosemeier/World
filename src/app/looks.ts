@@ -31,3 +31,30 @@ if (BUILDING_LOOKS.length !== BUILDING_MAT_COUNT || BuildingMat.Plaster !== 0 ||
 
 /** A halfling's roof: turf where others lay thatch. */
 export const TURF_LOOK = LOOKS.add({ name: 'turf', color: '#5f7a3c', roughness: 0.95, patterns: [{ op: 'fbm', scale: 3, strength: 0.5, color: '#4a6a2a' }, { op: 'cells', scale: 2, strength: 0.3, color: '#7a8a4a' }] });
+
+/**
+ * The woods' pictures in the albedo array: @futuremagic/vegetation's leaf atlas (4 × 4 cells of twig clusters) and
+ * the strips of its bark atlas the woods use (woods.ts `WOOD_KINDS`: linden and maple 0, oak and chestnut 1, birch 2,
+ * pine 4, shrubs 7), a layer each. Kept here (the looks need their numbers) and painted when the woods are first drawn
+ * (trees.ts: the package paints them on a canvas, a second's work).
+ */
+export const BARK_STRIPS = [0, 1, 2, 4, 7] as const;
+export const WOOD_LAYERS = {
+  leaves: SURFACE_TABLES.albedo.reserve('leaves'),
+  bark: new Map(BARK_STRIPS.map((strip) => [strip, SURFACE_TABLES.albedo.reserve(`bark ${strip}`)] as const)),
+};
+
+/**
+ * The woods near the eye (trees.ts), from @futuremagic/vegetation's models: their bark, a look per strip; their leaf
+ * cards, broadleaf and needles (as much light through them as the package lets through its own); and far off their
+ * hulls' crowns (a ragged rim, clumps of shade) and trunks. The models' own colours (baked shade, each card's tint)
+ * multiply them.
+ */
+export const BARK_LOOKS: ReadonlyMap<number, number> = new Map(BARK_STRIPS.map((strip) => [strip, LOOKS.add({ name: `bark ${strip}`, color: '#ffffff', roughness: 0.92, albedo: WOOD_LAYERS.bark.get(strip)!, sway: 1 })]));
+export const LEAF_LOOK = LOOKS.add({ name: 'leaves', color: '#ffffff', roughness: 0.78, albedo: WOOD_LAYERS.leaves, alphaCut: 0.45, sway: 1, flutter: 1, translucency: 0.85 });
+export const NEEDLE_LOOK = LOOKS.add({ name: 'needles', color: '#ffffff', roughness: 0.78, albedo: WOOD_LAYERS.leaves, alphaCut: 0.45, sway: 1, flutter: 1, translucency: 0.35 });
+export const CROWN_FAR_LOOK = LOOKS.add({
+  name: 'crown far', color: '#ffffff', roughness: 0.9, alphaCut: 0.5, sway: 1, translucency: 0.4,
+  patterns: [{ op: 'fbm', scale: 0.9, strength: 0.45, color: '#0d1408' }, { op: 'fbm', scale: 2.4, strength: 0.25, color: '#2a3418' }],
+});
+export const TRUNK_FAR_LOOK = LOOKS.add({ name: 'trunk far', color: '#ffffff', roughness: 0.95, sway: 1 });

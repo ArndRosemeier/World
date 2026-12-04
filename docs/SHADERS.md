@@ -43,7 +43,7 @@ World's view draws with three material shaders and three's output transform, wha
 | Shader | Kind | Draws |
 | --- | --- | --- |
 | ground | `GROUND` (`src/app/materials.ts`) | the land's tiles and the open sea (the sea carries the ground's attributes: its colour, no plants) |
-| surface | `SURFACE` (`src/app/materials.ts`, `src/app/surface/`) | every marker (agents, places, animals, people and huts far off, dragons) and the huts near the eye; their looks in `src/app/looks.ts` |
+| surface | `SURFACE` (`src/app/materials.ts`, @futuremagic/stage) | every marker (agents, places, animals, people and huts far off, dragons), the huts near the eye and the trees and shrubs near it; their looks in `src/app/looks.ts` |
 | crowd figure | Actors' own (`src/app/figures.ts`) | the people near the eye: one table-driven shader for every kind of body (open: whether it moves onto the surface) |
 | outputColorTransform | three's | tone mapping and sRGB |
 
@@ -55,9 +55,17 @@ Held by two checks: the guard `material` (tools/guards/rules.json) fails on a ma
 fails on a shader outside the set or one built twice alike (a slow check, about 4 minutes on SwiftShader).
 
 What the surface gives a new thing without a new shader: a look row (colour, roughness, metal, clear coat, sheen,
-emissive, wind sway, alpha cut, an albedo layer, 4 pattern layers), per-vertex colour, look and wind weight (`sway`),
-per-instance matrix, tint and skeleton, and back faces as triangles of their own (`Piece.twoSided`; a double-sided
-material would be another shader).
+emissive, wind sway and flutter, translucency, alpha cut, an albedo layer, 4 pattern layers), per-vertex colour, look
+and wind weight (`sway`), per-instance matrix, tint, skeleton and range from the eye (`writeRange`: near its edges a
+dithered crossfade, far off whole instances thinned one by one), and back faces as triangles of their own
+(`Piece.twoSided`; a double-sided material would be another shader). The surface lives in @futuremagic/stage since
+2026-12-04 (the paths above are the bench's, from before the move); World's tables are `SURFACE_TABLES`
+(`src/app/materials.ts`), its wind vegetation's `swayed`.
+
+The trees near the eye (2026-12-04) are the surface too, no shader of their own: bark and leaf cards are looks with
+pictures (vegetation's textures painted into kept albedo layers, mipmapped), a leaf card's alpha held up in the small
+mips and lowered edge-on, a far crown a picture-less look whose cut makes a ragged rim; light through leaves is the
+look's translucency.
 
 ## Traps
 

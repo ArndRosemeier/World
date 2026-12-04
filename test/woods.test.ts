@@ -3,8 +3,9 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inClearing, isTree, NEAR_SPACING, placeWoods, WOOD_KINDS, WOODS_STRIDE, WoodsNoise, type WoodsFields, type WoodsGround, type WoodsSite } from '../src/app/woods';
-import { BROADLEAF, GUILDS, HEATH, PINE } from '../src/sim';
+import { campWoods, inClearing, isTree, NEAR_SPACING, placeWoods, WOOD_KINDS, WOODS_STRIDE, WoodsNoise, type WoodsFields, type WoodsGround, type WoodsSite } from '../src/app/woods';
+import { BROADLEAF, EMPTY, GUILDS, HEATH, hutSpot, PEOPLES, PINE, SITE, type SimState } from '../src/sim';
+import { allocateTable, columns } from '../src/sim/table';
 
 /** A square of 8 × 8 hectares: one cover everywhere unless `cell` sets it per cell. */
 const n = 8, CELL = 100, SIZE = n * CELL;
@@ -14,7 +15,7 @@ function world(cover: (k: number, g: number) => number, tilled = 0): { fields: W
   for (let k = 0; k < N; k++) for (let g = 0; g < GUILDS; g++) c[k * GUILDS + g] = cover(k, g);
   return { fields: { cover: c, tilled: fill(tilled), cleared: fill(0) }, site: { n, cell: CELL, size: SIZE, temperature: fill(9), moisture: fill(0.6), soil: fill(1) } };
 }
-const flat: WoodsGround = { height: () => 10, soil: () => 1 };
+const flat: WoodsGround = { drawnHeight: () => 10, drawnSoil: () => 1 };
 const noise = new WoodsNoise(7);
 
 /** Trees and shrubs in a record set. */
@@ -55,7 +56,7 @@ test('woods: every tree a pine where the pine guild grows, shrubs on the heath, 
   for (let r = 0; r < d.length; r += WOODS_STRIDE) if (isTree(d[r + 5]!)) assert.equal(WOOD_KINDS[d[r + 5]!]!.species, 'pine');
   const h = count(placeWoods(noise, heath.fields, heath.site, flat, -100, -100, 200, NEAR_SPACING));
   assert.ok(h.shrubs > 50 && h.trees === 0, `the heath has ${h.shrubs} shrubs and ${h.trees} trees`);
-  const water: WoodsGround = { height: () => 0, soil: () => 0 }, tilled = world((_, g) => (g === BROADLEAF ? 0.9 : 0), 1);
+  const water: WoodsGround = { drawnHeight: () => 0, drawnSoil: () => 0 }, tilled = world((_, g) => (g === BROADLEAF ? 0.9 : 0), 1);
   assert.equal(placeWoods(noise, pines.fields, pines.site, water, -100, -100, 200, NEAR_SPACING).length, 0);
   assert.equal(placeWoods(noise, tilled.fields, tilled.site, flat, -100, -100, 200, NEAR_SPACING).length, 0);
 });
@@ -82,4 +83,29 @@ test('woods: plants keep out of a camp\'s clearings, trees further than shrubs',
   let out = 0;
   for (let a = 0; a < 64; a++) if (!inClearing(noise, felled, 50 * Math.cos(a / 10), 50 * Math.sin(a / 10), 0)) out++;
   assert.ok(out > 8 && out < 56, `the edge wanders: ${out} of 64 points on the circle stand outside`);
+});
+
+test('woods: an elf\'s flets stand among two big trees each, clear of their platforms; other huts in a clearing', () => {
+  const T = columns(SITE, allocateTable(SITE, 4, false), 4), S = T as unknown as SimState['sites'];
+  T.people.fill(EMPTY);
+  const at = (s: number, key: string, x: number, huts: number): void => {
+    T.people[s] = PEOPLES.findIndex((pe) => pe.key === key); T.x[s] = x; T.z[s] = 0; T.huts[s] = huts; T.felled[s] = 0;
+  };
+  at(0, 'elf', 0, 3); at(1, 'human', 400, 3);
+  const spot = new Float64Array(3), { clearings, hosts } = campWoods(S, 0, 0, 1000, spot);
+  // Two for each flet, the next one going up included; only the elves'.
+  assert.equal(hosts.length / WOODS_STRIDE, 2 * 4);
+  const [w, , l] = PEOPLES[S.people[0]!]!.hutShape, platform = 0.5 * Math.max(w, l) * Math.SQRT2;
+  for (let r = 0; r < hosts.length; r += WOODS_STRIDE) {
+    assert.ok(isTree(hosts[r + 5]!) && ['oak', 'linden'].includes(WOOD_KINDS[hosts[r + 5]!]!.species));
+    let nearest = Infinity;
+    for (let q = 0; q <= 3; q++) { hutSpot(S, 0, q, 1, spot); nearest = Math.min(nearest, Math.hypot(hosts[r]! - spot[0]!, hosts[r + 2]! - spot[1]!)); }
+    assert.ok(nearest > platform && nearest < platform + 3, `a host tree ${nearest.toFixed(1)} m from its flet's middle`);
+    assert.ok(!inClearing(noise, clearings, hosts[r]!, hosts[r + 2]!, hosts[r + 5]!), 'a host tree stands in a clearing');
+  }
+  // A tree's crown keeps 3 m off a human's hut; beside a flet only its trunk keeps off the platform.
+  hutSpot(S, 1, 1, 1, spot);
+  assert.ok(inClearing(noise, clearings, spot[0]! + 6, spot[1]!, 0));
+  hutSpot(S, 0, 1, 1, spot);
+  assert.ok(!inClearing(noise, clearings, spot[0]! + platform + 1, spot[1]!, 0) && inClearing(noise, clearings, spot[0]! + 1, spot[1]!, 0));
 });

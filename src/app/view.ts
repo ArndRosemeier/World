@@ -8,7 +8,7 @@
  * Actors' bodies instead of posts (figures.ts), and the huts there houses (huts.ts); the library's animal models near
  * the eye come later (docs/BOARD.md).
  */
-import { writeBlock, writeScaled, writeTint, type SurfaceDraw } from '@futuremagic/stage';
+import { writeBlock, writeRange, writeScaled, writeTint, type SurfaceDraw } from '@futuremagic/stage';
 import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, Mesh, RingGeometry, type BufferGeometry } from 'three/webgpu';
 import type { Link } from '../host/link';
 import { ACT, aliveAt, hutSpot, CONSUMED, dragonAt, FLEE_SECONDS, movingAt, NEEDS, PEOPLES, positionAt, siteStandsAt, RUNNING, SPECIES, stockAt, TRAVEL, WALKING, WANDER, YEAR, type SimState } from '../sim';
@@ -17,6 +17,7 @@ import type { FolkFigures } from './figures';
 import type { HutModels } from './huts';
 import { MARKER_LOOK } from './looks';
 import { SURFACE_TABLES } from './materials';
+import { TREES_REACH } from './trees';
 
 // Colours picked by eye, in sRGB (three's Color(hex) converts them to linear).
 const AGENT_IDLE = new Color('#e4ddcc');
@@ -202,7 +203,11 @@ export class WorldView {
     this.folkShown = n;
   }
 
-  /** The huts of the peoples' sites at `t` not drawn as models: round each site's middle (`hutSpot`), a block each of its people's shape. */
+  /**
+   * The huts of the peoples' sites at `t` not drawn as models: round each site's middle (`hutSpot`), a block each of
+   * its people's shape, as far from the eye as the trees are drawn in 3D (trees.ts `TREES_REACH`): beyond, the woods
+   * are painted on the ground, and the huts thin out with the trees rather than stand in them.
+   */
   private readHuts(t: number, eyeHeight: number): void {
     const st = this.state, S = st.sites, d = this.huts.data;
     const k = markerScale(eyeHeight, 5, 4), modelled = this.hutModels?.shown;
@@ -215,6 +220,7 @@ export class WorldView {
         const x = this.spot[0]!, z = this.spot[1]!;
         writeBlock(d, n, x, z, w * k, h * k, l * k, this.ground(x, z) + up, this.spot[2]!);
         paint(d, n, col);
+        writeRange(d, n, 0, TREES_REACH);
         n++;
       }
     }

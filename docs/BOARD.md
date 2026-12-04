@@ -3,14 +3,14 @@
 One screen, overwritten in place; true before a report reaches Arnd. Decisions go to the ledger, not here.
 
 ```
-reconciled: branch claude/project-thread-aqhn7e (timber felled, the trees' places; ledger row 36) · 2026-12-04
+reconciled: branch claude/project-thread-aqhn7e (trees near the eye, huts among them; ledger row 36) · 2026-12-04
 
 DONE  | M0 | sim core, headless runner, view, cognition testbed (npm run testbed, in CI) | src=docs/DESIGN.md
 DONE  | M1 | @futuremagic/land (AssetGenerator #225, #226), MasterWorld on it (#606, golden unchanged), the peninsula, places on land, ground tiles in the view, eye to 60 km | src=docs/DESIGN.md
 DONE  | fix | the land looks like a real place from 60 km: fractal coast, drowned valleys, an isthmus narrowing to its saddle (AssetGenerator #227) | src=ledger row 16
 DONE  | fix | dramatic mesas in the mix, rivers from 4 km², sea cliffs drawn as rock, tiles let go keep the shared index (AssetGenerator #228) | src=ledger row 17
 DONE  | M2 | living plants: fields of four guilds a hectare, small grazers, fires and succession; the observatory and its gate (in CI); the 2D map; the 3D ground and woods from the fields | src=docs/DESIGN.md
-DOING | M2+ | trees as 3D models near the eye: their places from the sim's woods done (src/app/woods.ts); the drawing on the surface shader once the shader move lands (levels and culling, sway, leaf atlas with mips, translucency) | src=ledger row 36
+DONE  | M2+ | trees as 3D models near the eye (src/app/trees.ts): full to 60 m, hulls to 1 km thinning into the painted woods, on the surface shader (ranges, wind, leaf cards with mips, translucency); elf flets between host trees; huts drawn only as far as the trees, so none stands in painted woods | src=ledger row 36
 DONE  | M3 | first animals: 15 kinds (beasts and birds) living from the fields and each other, herds and packs planning as one, history mode; living and history agree (test/fauna.test.ts); 50 years stable in the observatory (in CI); dots, legend and inspector on the map, blocks in 3D | src=docs/DESIGN.md
 QUEUE | M3+ | the library's animal models near the eye (WildMesh3D from PrivateAssets, loaded at run time with a licence note; never in this repo) | src=ledger row 21
 DONE  | M4 | first people: five peoples (humans, dwarves, elves, halflings, orcs) as data, factions and standings, bands that gather, hunt and move by need, villages with huts, stores and fields from needs alone; living and history agree (test/people.test.ts); the gate on seeds 1–4 (villages from year 2, 11–14 late; in CI, a job per seed); camps, villages, crops and people on the map, huts and people in 3D | src=docs/DESIGN.md

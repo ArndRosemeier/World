@@ -5,7 +5,7 @@
  * it. So the woods grow and shrink at their edges and no tree moves, as with the ground's woods from afar
  * (materials.ts TERRAIN). Within a hectare the canopy wanders into stands, groves and clumps (as those woods do),
  * each broadleaf species keeps to stands of its own, and nothing grows where the drawn ground is not soil (water,
- * rock, sand: the tiles' `plants`), on tilled land, or in a camp's clearing (`campClearings`: its huts, its middle and
+ * rock, sand: the tiles' `plants`), on tilled land, or in a camp's clearing (`campWoods`: its huts, its middle and
  * the wood its people felled; the woods beyond are as thick as the cell's canopy over what the fields and clearings leave).
  *
  * Squares of any size agree where they overlap: a near square holds every plant on a lattice of NEAR_SPACING, a far
@@ -66,10 +66,10 @@ export interface WoodsFields {
   readonly cleared: ArrayLike<number>;
 }
 export type WoodsSite = Pick<Site, 'n' | 'cell' | 'size' | 'temperature' | 'moisture' | 'soil'>;
-/** The ground as drawn: its height, and how much of it is soil plants grow on (0..1). */
+/** The ground as drawn (terrain.ts `Terrain`): its height, and how much of it is soil plants grow on (0..1). */
 export interface WoodsGround {
-  height(x: number, z: number): number;
-  soil(x: number, z: number): number;
+  drawnHeight(x: number, z: number): number;
+  drawnSoil(x: number, z: number): number;
 }
 
 /** The noise fields of a seed: the canopy's stands, groves and clumps, one per broadleaf species for its stands, and the fields'. */
@@ -120,7 +120,7 @@ export function placeWoods(noise: WoodsNoise, fields: WoodsFields, site: WoodsSi
     const x = Math.fround((gi + hash2f(seed + 1, gi, gj)) * spacing), z = Math.fround((gj + hash2f(seed + 2, gi, gj)) * spacing);
     fieldsAt(fields, site, x, z, at);
     // A cell's covers are its means, its fields and clearings (no wild there) included: the fields lie in blobs over
-    // the tilled share (the clearings are the camps', `campClearings`), and the wild beyond is as thick as the means
+    // the tilled share (the clearings are the camps', `campWoods`), and the wild beyond is as thick as the means
     // over what they leave.
     const tilled = at[3]!;
     if (tilled > 0 && clamp(0.5 + 0.8 * noise.fields.n2(x / 45, z / 45), 0.001, 0.999) <= tilled) continue;
@@ -136,7 +136,7 @@ export function placeWoods(noise: WoodsNoise, fields: WoodsFields, site: WoodsSi
     const pTree = near ? Math.min(MAX_NEAR, trees * area) : Math.min(MAX_FAR, trees * area * thin * 0.6);
     const shrubs = near ? (SHRUBS.heath * heath + SHRUBS.edge * 4 * local * (1 - local) + SHRUBS.under * local) * area : 0;
     if (roll >= Math.min(MAX_NEAR, pTree + shrubs)) continue;
-    if (ground.soil(x, z) < MIN_SOIL) continue;
+    if (ground.drawnSoil(x, z) < MIN_SOIL) continue;
     let kind: number;
     if (roll >= pTree) kind = SHRUB_KIND + (hash2f(seed + 3, gi, gj) < 0.5 ? 0 : 1);
     else if (hash2f(seed + 4, gi, gj) < pine) kind = PINE_KIND + Math.min(PINES.length - 1, Math.floor(hash2f(seed + 5, gi, gj) * PINES.length));
@@ -144,7 +144,7 @@ export function placeWoods(noise: WoodsNoise, fields: WoodsFields, site: WoodsSi
     const size0 = 0.75 + 0.5 * hash2f(seed + 7, gi, gj);
     // A far stand-in is bigger, to cover about the canopy its near trees would (up to half again as big).
     const scale = near ? size0 : size0 * Math.min(1.5, Math.max(1, Math.sqrt((trees * area * thin * 0.7) / pTree)));
-    out.push(x, ground.height(x, z) - 0.15 * scale, z, scale, hash2f(seed + 8, gi, gj) * Math.PI * 2, kind);
+    out.push(x, ground.drawnHeight(x, z) - 0.15 * scale, z, scale, hash2f(seed + 8, gi, gj) * Math.PI * 2, kind);
   }
   return Float32Array.from(out);
 }
@@ -171,29 +171,54 @@ function broadleafAt(noise: WoodsNoise, site: WoodsSite, x: number, z: number, w
 const TREE_KEEP = 3, SHRUB_KEEP = 1, EDGE_WANDER = 6;
 /** Floats a clearing circle holds: x, z, its radius for trees and for shrubs, how far its edge wanders. */
 export const CLEARING_STRIDE = 5;
+/** Metres beyond a raised hut's platform (an elf's flet) the trees it stands among stand, and their sizes. */
+const HOST_OUT = 1.5, HOST_SIZE = [1.05, 1.35] as const;
+/** The species an elf's flet stands among. */
+const HOSTS = ['oak', 'linden'] as const;
+
+/** The woods round the camps near the eye: where plants keep out (`clearings`), and the trees raised huts stand among (`hosts`). */
+export interface CampWoods {
+  /** Circles of CLEARING_STRIDE floats (`inClearing`). */
+  readonly clearings: number[];
+  /** Records (WOODS_STRIDE floats) whose height (y) the caller sets from the ground. */
+  readonly hosts: number[];
+}
 
 /**
- * The camps' clearings within `reach` of (x, z), as circles (CLEARING_STRIDE floats): round every hut standing and
- * the next going up (`hutSpot`) and round each camp's middle, which trees keep their crowns out of; and the wood its
- * people felled (camp.ts `clearingRadius`), its edge wandering, where shrubs come back at the rim.
+ * The camps' woods within `reach` of (x, z). Clearings, as circles: round every hut standing and the next going up
+ * (`hutSpot`) and round each camp's middle, which trees keep their crowns out of; and the wood its people felled
+ * (camp.ts `clearingRadius`), its edge wandering, where shrubs come back at the rim. A people whose huts stand up in
+ * the trees (an elf's flet, `hutShape`'s height) fells nothing: only the trunks keep off its platforms, and two big
+ * trees stand either side of each, their crowns round it (the hosts).
  */
-export function campClearings(S: SimState['sites'], x: number, z: number, reach: number, spot: Float64Array): number[] {
-  const out: number[] = [];
+export function campWoods(S: SimState['sites'], x: number, z: number, reach: number, spot: Float64Array): CampWoods {
+  const clearings: number[] = [], hosts: number[] = [];
   for (let s = 0; s < S.people.length; s++) {
     const p = S.people[s]!;
     if (p === EMPTY || Math.hypot(S.x[s]! - x, S.z[s]! - z) > reach) continue;
-    const [w, , l] = PEOPLES[p]!.hutShape, half = 0.5 * Math.max(w, l), felled = clearingRadius(S, s);
-    if (felled > 0) out.push(S.x[s]!, S.z[s]!, felled, 0.8 * felled, EDGE_WANDER);
-    out.push(S.x[s]!, S.z[s]!, half + 2 + TREE_KEEP, half + 2 + SHRUB_KEEP, 0);
+    const [w, , l, up] = PEOPLES[p]!.hutShape, half = 0.5 * Math.max(w, l), felled = clearingRadius(S, s), raised = up! > 0;
+    if (felled > 0) clearings.push(S.x[s]!, S.z[s]!, felled, 0.8 * felled, EDGE_WANDER);
+    // The camp's middle: a glade (among a raised camp's trees, a small one).
+    clearings.push(S.x[s]!, S.z[s]!, half + 2 + (raised ? 0 : TREE_KEEP), half + 2 + SHRUB_KEEP, 0);
     for (let q = 0; q <= S.huts[s]!; q++) {
       hutSpot(S, s, q, 1, spot);
-      out.push(spot[0]!, spot[1]!, half * Math.SQRT2 + TREE_KEEP, half * Math.SQRT2 + SHRUB_KEEP, 0);
+      const r = half * Math.SQRT2;
+      clearings.push(spot[0]!, spot[1]!, r + (raised ? 0.3 : TREE_KEEP), r + SHRUB_KEEP, 0);
+      if (!raised) continue;
+      // Either side of the platform, across its width (u), each its own species, size and turn.
+      const c = Math.cos(spot[2]!), n = Math.sin(spot[2]!);
+      for (const side of [-1, 1]) {
+        const h = (k: number): number => hash2f(s * 977 + q, side, k), out = side * (r + HOST_OUT);
+        const species = HOSTS[h(0) < 0.6 ? 0 : 1], variant = h(1) < 0.5 ? 0 : 1;
+        const kind = WOOD_KINDS.findIndex((k) => k.species === species && k.variant === variant);
+        hosts.push(spot[0]! + c * out, NaN, spot[1]! - n * out, HOST_SIZE[0] + (HOST_SIZE[1] - HOST_SIZE[0]) * h(2), h(3) * Math.PI * 2, kind);
+      }
     }
   }
-  return out;
+  return { clearings, hosts };
 }
 
-/** Whether a plant of `kind` at (x, z) stands in one of the `circles` (`campClearings`). */
+/** Whether a plant of `kind` at (x, z) stands in one of the `circles` (`campWoods`). */
 export function inClearing(noise: WoodsNoise, circles: readonly number[], x: number, z: number, kind: number): boolean {
   const tree = isTree(kind);
   for (let c = 0; c < circles.length; c += CLEARING_STRIDE) {

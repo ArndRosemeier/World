@@ -36,6 +36,10 @@
     "reason": "Two tables of the shared surface (@futuremagic/stage): a look row by name, an albedo layer by name. Different bodies; add is the table verb. Not World's code."
   },
   {
+    "key": "same name: stage/post.ts#draw + stage/surface/tables.ts#draw",
+    "reason": "Unrelated jobs under one verb in @futuremagic/stage: the post chain draws a frame's passes; AlbedoArray.draw draws a loaded image into a kept albedo layer (then `paint`). Nothing to share. Not World's code."
+  },
+  {
     "key": "same name: stage/surface/mesh.ts#send + stage/surface/tables.ts#send",
     "reason": "The surface's one verb for 'upload what changed to the GPU', on the instance buffer and on the growing textures (@futuremagic/stage). Different bodies. Not World's code."
   },

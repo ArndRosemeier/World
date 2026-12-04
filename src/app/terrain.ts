@@ -26,6 +26,8 @@ interface Tile {
   readonly i: number;
   readonly j: number;
   readonly heights: Float32Array;
+  /** How much of the ground at each vertex is soil (the first SIDE × SIDE: the grid, as `heights`). */
+  readonly plants: Float32Array;
   readonly min: number;
   readonly max: number;
   readonly mesh: Mesh;
@@ -63,6 +65,8 @@ export class Terrain {
   private frame = 0;
   /** Counts each change of the drawn ground's heights (a tile ready or let go): markers placed before stand again. */
   version = 0;
+  /** Told the square (x0, z0, side) of each tile that becomes ready: what stands on the ground there may stand anew. */
+  readonly onReady: ((x0: number, z0: number, side: number) => void)[] = [];
   private asks: (TileAsk & { rank: number })[] = [];
   private readonly box = new Vector3();
 
@@ -99,7 +103,7 @@ export class Terrain {
     const mesh = new Mesh(g, GROUND.make());
     mesh.visible = false;
     const drop = m.positions[(SIDE * SIDE) * 3 + 1]! - m.positions[1]!;
-    const t: Tile = { level: m.level, i: m.i, j: m.j, heights: m.heights, min: lo, max: hi, mesh, drop: -drop, coarser: [0, 0, 0, 0], ready: false, used: this.frame };
+    const t: Tile = { level: m.level, i: m.i, j: m.j, heights: m.heights, plants: m.plants, min: lo, max: hi, mesh, drop: -drop, coarser: [0, 0, 0, 0], ready: false, used: this.frame };
     this.tiles.set(id, t);
     // Its shader is the ground kind's, warmed before the first frame: compiling it here is a cache hit.
     this.stage.prepare(mesh).then(() => {
@@ -107,6 +111,7 @@ export class Terrain {
       t.ready = true;
       this.version++;
       this.group.add(mesh);
+      for (const f of this.onReady) f(x0, z0, size);
     }).catch(this.onError);
   }
 
@@ -146,6 +151,16 @@ export class Terrain {
 
   /** The ground's height at (x, z) as drawn (the sea's surface over the sea), from the finest tile built there. */
   drawnHeight(x: number, z: number): number {
+    return this.drawn(x, z, 'heights');
+  }
+
+  /** How much of the ground at (x, z) as drawn is soil plants grow on (0..1; the tiles' `plants`), from the finest tile built there. */
+  drawnSoil(x: number, z: number): number {
+    return this.drawn(x, z, 'plants');
+  }
+
+  /** A tile's grid of values (heights, at least the sea's surface; or soil) at (x, z), from the finest tile built there (0 where none is). */
+  private drawn(x: number, z: number, of: 'heights' | 'plants'): number {
     const u = (x + ROOT / 2) / ROOT, v = (z + ROOT / 2) / ROOT;
     if (u < 0 || v < 0 || u >= 1 || v >= 1) return 0;
     let best: Tile | undefined;
@@ -158,7 +173,7 @@ export class Terrain {
     // Within its cell, on the triangle the mesh draws there (the cell's diagonal runs from its north-east corner).
     const n = 2 ** best.level, fc = (u * n - best.i) * TILE, fr = (v * n - best.j) * TILE;
     const c = Math.min(TILE - 1, Math.floor(fc)), r = Math.min(TILE - 1, Math.floor(fr)), s = fc - c, t = fr - r;
-    const h = best.heights, a = Math.max(0, h[r * SIDE + c]!), b = Math.max(0, h[r * SIDE + c + 1]!);
+    const h = best[of], a = Math.max(0, h[r * SIDE + c]!), b = Math.max(0, h[r * SIDE + c + 1]!);
     const d = Math.max(0, h[(r + 1) * SIDE + c]!), e = Math.max(0, h[(r + 1) * SIDE + c + 1]!);
     return s + t <= 1 ? a + (b - a) * s + (d - a) * t : e + (d - e) * (1 - s) + (b - e) * (1 - t);
   }
