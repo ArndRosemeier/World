@@ -7,12 +7,21 @@
  */
 import { DASH, PAUSE, STROLL, type Intents } from './intents';
 import { agentRandom, saltedSeed, streamRandom } from './random';
+import { SPECIES } from './species';
 import { EMPTY, movingAt, positionAt, setLeg, type LegColumns, type Legs, type SimState } from './state';
 import { DAY, TICK } from './time';
 
 /** What a body is doing (BODY `mode`): set by the living ticks (the thinkers, the commit) and by `placeWithGroups`. */
 export const UNPLACED = 0, WALKING = 1, RUNNING = 2, GRAZING = 3, RESTING = 4, DEAD = 5, BUILDING = 6, FELLING = 7, CARRYING = 8;
 export const MODES = ['', 'walking', 'running', 'grazing', 'resting', 'dead', 'building', 'felling', 'carrying'] as const;
+
+/** How high a bird in flight is drawn over the ground (m). */
+export const FLIGHT_HEIGHT = 25;
+/** How high animal `i` is over the ground at `t` (m): FLIGHT_HEIGHT for a bird on the wing (running, or walking a leg), else 0. */
+export function heightAt(st: SimState, i: number, t: number): number {
+  const B = st.bodies, mode = B.mode[i]!;
+  return SPECIES[st.animals.species[i]!]!.flies && (mode === RUNNING || (mode === WALKING && movingAt(B, i, t))) ? FLIGHT_HEIGHT : 0;
+}
 
 /** Bodies' lives as their thinkers read them: their kind (EMPTY for a free slot), their births and their deaths. */
 export interface Lives { readonly kind: ArrayLike<number>; readonly born: ArrayLike<number>; readonly diesAt: ArrayLike<number> }

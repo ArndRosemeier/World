@@ -8,13 +8,15 @@
  *   animals), one shader whatever it is: what a thing looks like is a row of the look table (looks.ts), where it
  *   stands an instance (`SurfaceDraw`).
  *
+ * - The glow: the overlays' dots (overlay.ts), lights added over the view, a quad each of a fixed size in pixels.
+ *
  * The people near the eye are Actors' crowd figures (figures.ts), drawn through the same surface (`SURFACE_TABLES`):
  * their looks are rows of its table, their hair layers of its albedo array, their poses frames of its atlas.
  */
 import { Kinds, INSTANCE_ATTRIBUTES, Surface, SURFACE_ATTRIBUTES } from '@futuremagic/stage';
 import { swayed, WIND_DIR, woodsFromAfar } from '@futuremagic/vegetation/node';
-import { attribute, cameraPosition, cameraViewMatrix, clamp, float, max, mix, normalize, normalWorld, positionWorld, texture, time, uniform, vec4, vertexColor } from 'three/tsl';
-import { BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, MeshStandardNodeMaterial, RGBAFormat, SRGBColorSpace, UnsignedByteType } from 'three/webgpu';
+import { abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, exp, float, max, mix, normalize, normalWorld, positionWorld, step, texture, time, uniform, uv, vec3, vec4, vertexColor } from 'three/tsl';
+import { BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, MeshBasicNodeMaterial, MeshStandardNodeMaterial, RGBAFormat, SRGBColorSpace, UnsignedByteType, Vector2 } from 'three/webgpu';
 import { FIELD_CELL, MAP_SIZE } from '../land';
 
 const NO_SHADOW = { cast: false, receive: false } as const;
@@ -88,3 +90,35 @@ export const SURFACE_TABLES = new Surface({
  * instance attributes, and so be another shader).
  */
 export const SURFACE = KINDS.define('surface', [...SURFACE_ATTRIBUTES, ...INSTANCE_ATTRIBUTES], () => SURFACE_TABLES.material, NO_SHADOW, true);
+
+/** How strongly the overlays' dots show (overlay.ts sets it by the eye's height: 0 near the ground, 1 from high up). */
+export const GLOW_FADE = uniform(0);
+/** A dot's pixel in clip space across and up (2 / the canvas's width and height in CSS pixels, times the dots' scale). */
+export const GLOW_PIXEL = uniform(new Vector2(1e-3, 1e-3));
+/** How far each dot is drawn nearer the eye than it is (m): crowns do not hide the people under them, hills still do. */
+const GLOW_PULL = 40;
+
+/**
+ * The overlays' dots (overlay.ts): an instanced quad each, its middle where the thing is (`iDot.xyz`), `iDot.w` pixels
+ * from the middle to an edge whatever the distance, a light over the view (`iGlow`: its colour, linear, and strength): a
+ * white-hot core in its colour, a soft halo, and a little cross of a lens flare; with a strength below 0, a ring of
+ * light (a camp, its people's dots inside). Blended over, not added: where many crowd together they glow in their
+ * colour rather than burn white; not tone-mapped, so they keep it. Built when its mesh is
+ * added (`late`: a stand-in of the warm-up has no instance attributes, and so would be another shader).
+ */
+export const GLOW = KINDS.define('glow', ['position', 'uv', 'iDot', 'iGlow'], () => {
+  const m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false });
+  const dot = attribute<'vec4'>('iDot', 'vec4'), glow = attribute<'vec4'>('iGlow', 'vec4');
+  const q = uv().mul(2).sub(1);
+  const seen = cameraViewMatrix.mul(vec4(dot.xyz, 1)).xyz, far = seen.length();
+  const clip = cameraProjectionMatrix.mul(vec4(seen.mul(max(far.sub(GLOW_PULL), far.mul(0.5)).div(far)), 1));
+  m.vertexNode = vec4(clip.xy.add(q.mul(GLOW_PIXEL).mul(dot.w).mul(clip.w)), clip.z, clip.w);
+  const r2 = q.dot(q), core = exp(r2.mul(-30)), ring = step(0, glow.w.negate());
+  const halo = exp(r2.mul(-5)).mul(0.4);
+  const flare = exp(abs(q.x).mul(-36)).add(exp(abs(q.y).mul(-36))).mul(exp(r2.mul(-4))).mul(0.3);
+  const off = r2.sqrt().sub(0.62); // squared by multiplying: WGSL's pow is undefined below 0
+  const band = exp(off.mul(off).mul(-120)).add(exp(r2.mul(-4)).mul(0.12));
+  m.colorNode = mix(glow.rgb, vec3(1), core.mul(0.75).mul(ring.oneMinus()));
+  m.opacityNode = clamp(mix(core.add(halo).add(flare), band, ring), 0, 1).mul(abs(glow.w)).mul(GLOW_FADE);
+  return m;
+}, NO_SHADOW, true);

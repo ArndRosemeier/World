@@ -16,11 +16,11 @@ import { startWorld, type World } from '../host/web';
 import { FIELD_CELL } from '../land/site';
 import { paintMap } from '../map/paint';
 import {
-  aliveAt, BROADLEAF, CAUSES, CHASE, CONSUMED, DAY, DEATHS, EMPTY, faunaCensus, FEMALE, fieldCensus, FLEE_SECONDS, GAME_SECONDS_PER_REAL_SECOND, GRASS, GUILD_NAMES, GUILDS, HEATH,
+  BROADLEAF, CAUSES, CHASE, CONSUMED, DAY, DEATHS, eachAnimal, eachPerson, EMPTY, faunaCensus, FEMALE, fieldCensus, FLEE_SECONDS, GAME_SECONDS_PER_REAL_SECOND, GRASS, GUILD_NAMES, GUILDS, HEATH,
   MODES, NONE, peopleCensus, PEOPLES, PINE, PLANS, siteStandsAt, FEED, movingAt, OMNIVORE, positionAt, PURPOSES, SPECIES, stockAt, TICK, WORKING, YEAR, yearsAt, yearText, type SimState,
 } from '../sim';
 import { FieldCopy } from './fields';
-import { $, clockText, hasOption, needIsolation, option, runText, showError, speedButtons, startTime } from './page';
+import { $, clockText, element, hasOption, needIsolation, option, runText, showError, speedButtons, startTime } from './page';
 import { PLACE_COLOURS, PLACE_EMPTY_COLOUR } from './view';
 
 /** Pixels a field cell takes in the painted picture (it is scaled to the screen from there). */
@@ -109,7 +109,7 @@ class MapView {
   layer: 'plants' | 'grazers' = 'plants';
   private readonly ctx: CanvasRenderingContext2D;
   /** The painted fields at their own size, drawn scaled. */
-  private readonly picture = document.createElement('canvas');
+  private readonly picture = element('canvas');
   private readonly image: ImageData;
   /** The fields the picture shows. */
   private readonly copy: FieldCopy;
@@ -159,7 +159,7 @@ class MapView {
     const legend = $('legend');
     legend.replaceChildren();
     const row = (label: string, colour: string, round: boolean): void => {
-      const name = document.createElement('span'), dot = document.createElement('i'), count = document.createElement('span');
+      const name = element('span'), dot = element('i'), count = element('span');
       dot.style.background = colour;
       if (round) dot.style.borderRadius = '50%';
       name.append(dot, label);
@@ -219,22 +219,14 @@ class MapView {
 
   /** The living animal or person nearest the canvas point (px, py), within a few pixels: its slot (or -1), and whether a person. */
   private under(px: number, py: number): [number, boolean] {
-    const [x, z] = this.toMap(px, py), st = this.world.state, A = st.animals, P = st.persons, t = this.shownAt;
+    const [x, z] = this.toMap(px, py), st = this.world.state, t = this.shownAt;
     let best = -1, person = false, bd = (10 * this.mpp) ** 2;
     const near = (i: number, isPerson: boolean): void => {
       const d = (this.pos[0]! - x) ** 2 + (this.pos[1]! - z) ** 2;
       if (d < bd) { bd = d; best = i; person = isPerson; }
     };
-    for (let i = 0; i < st.animalSlots; i++) {
-      if (!aliveAt(A.species, A, i, t)) continue;
-      positionAt(st.bodies, i, t, this.pos);
-      near(i, false);
-    }
-    for (let i = 0; i < st.clock.folkTop[0]!; i++) {
-      if (!aliveAt(P.people, P, i, t)) continue;
-      positionAt(st.folk, i, t, this.pos);
-      near(i, true);
-    }
+    eachAnimal(st, t, this.pos, (i) => near(i, false));
+    eachPerson(st, t, this.pos, (i) => near(i, true));
     return [best, person];
   }
 
@@ -317,14 +309,11 @@ class MapView {
     const paths = SPECIES.map(() => new Path2D());
     this.world.link.readConsistent(() => {
       for (let s = 0; s < paths.length; s++) paths[s] = new Path2D();
-      for (let i = 0; i < st.animalSlots; i++) {
-        if (!aliveAt(A.species, A, i, t)) continue;
-        const s = A.species[i]!;
-        positionAt(st.bodies, i, t, this.pos);
-        const size = unit * DOT[s]!, x = this.pos[0]!, z = this.pos[1]!;
+      eachAnimal(st, t, this.pos, (i) => {
+        const s = A.species[i]!, size = unit * DOT[s]!, x = this.pos[0]!, z = this.pos[1]!;
         if (SPECIES[s]!.flies) { paths[s]!.moveTo(x + size / 2, z); paths[s]!.arc(x, z, size / 2, 0, 2 * Math.PI); }
         else paths[s]!.rect(x - size / 2, z - size / 2, size, size);
-      }
+      });
     });
     ctx.lineWidth = 0.6 * this.mpp;
     ctx.strokeStyle = EDGE;
@@ -388,12 +377,10 @@ class MapView {
     if (st.personSlots === 0) return;
     const paths = PEOPLES.map(() => new Path2D());
     this.world.link.readConsistent(() => {
-      for (let i = 0; i < st.clock.folkTop[0]!; i++) {
-        if (!aliveAt(P.people, P, i, t)) continue;
-        positionAt(st.folk, i, t, this.pos);
+      eachPerson(st, t, this.pos, (i) => {
         const x = this.pos[0]!, z = this.pos[1]!, path = paths[P.people[i]!]!;
         path.moveTo(x + size / 2, z); path.arc(x, z, size / 2, 0, 2 * Math.PI);
-      }
+      });
     });
     ctx.lineWidth = 0.6 * this.mpp;
     ctx.strokeStyle = EDGE;

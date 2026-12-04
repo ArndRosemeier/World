@@ -17,6 +17,7 @@ import { FIGURES_BUILD, FolkFigures } from './figures';
 import { HutModels } from './huts';
 import { mapPage } from './map';
 import { KINDS, standInAttribute } from './materials';
+import { OverlayView } from './overlay';
 import { $, clockText, hasOption, needIsolation, option, runText, showError, speedButtons, startTime, whatsNew } from './page';
 import { Terrain } from './terrain';
 import { TreeView } from './trees';
@@ -64,7 +65,8 @@ async function main(): Promise<void> {
   const stage = new Stage(renderer, scene, eye.camera, { kinds: () => KINDS.warm(), attribute: standInAttribute });
   const ground = new Terrain(stage, land, (e) => showError('The ground could not be drawn', e));
   terrain = ground;
-  const view = new WorldView(world.state, world.link, (x, z) => ground.drawnHeight(x, z));
+  const overlays = new OverlayView(world.state, world.link, (x, z) => ground.drawnHeight(x, z), agents > 0);
+  const view = new WorldView(world.state, world.link, (x, z) => ground.drawnHeight(x, z), overlays);
   if (!world.map) throw new Error('the simulation sent no ground for the fields');
   const fields = new FieldTint(world.state, world.link, world.map.site);
   const trees = new TreeView(seed, world.state, world.link, world.map.site, ground, stage, (e) => showError('The woods could not be drawn', e));
@@ -80,7 +82,7 @@ async function main(): Promise<void> {
   await stage.warmUp();
   // Added once their shaders are built; the builds take turns under the Stage's cap, which frees a turn each frame,
   // so the loop below must already be running (awaiting the adds here would wait forever).
-  Promise.all([ground.group, ground.sea, huts.group, trees.group, ...view.meshes()].map((m) => stage.add(m))).catch((e) => showError('The view could not be built', e));
+  Promise.all([ground.group, ground.sea, huts.group, trees.group, ...view.meshes(), overlays.mesh].map((m) => stage.add(m))).catch((e) => showError('The view could not be built', e));
 
   // Time: the display clock runs at the chosen speed but never ahead of the simulation (when the simulation falls
   // behind, the clock slows rather than the world).
@@ -123,6 +125,7 @@ async function main(): Promise<void> {
     if (!dressing && !view.figures && eye.dist <= FIGURES_BUILD) dress();
     if (!view.update(shown, eye.height, ground.version, eye.target.x, eye.target.z, eye.dist)) torn++;
     view.figures?.tick(speed > 0 ? dt : 0);
+    overlays.show(shown, eye.height, canvas.clientWidth, canvas.clientHeight);
     lightSpeed(speedIndex);
     const st = world.link.stats, tiles = ground.counts;
     $('hud').textContent =
