@@ -15,9 +15,12 @@ shader per *job*, not per *look*: surface, ground, blended, depth, sky, blur, AO
 | One layout | `mesh.ts` | Every mesh carries the same attributes, interleaved in one buffer (vertices) and one (instances): WebGPU allows 8 vertex buffers. |
 | The shader | `surface.ts` | Skins and places in its position node (so the shadow pass borrows it), then reads the look's row and runs its pattern layers in a loop. |
 
-The bench (`shaders.html`, `src/app/bench/`) draws one village both ways: `?mode=surface` and `?mode=classic` (one
-material per look, InstancedMesh, a SkinnedMesh per posed copy). `npm run dev`, then `npm run bench:shaders`
-(headless, prints the numbers; `BENCH_GPU=1` on a machine with a graphics card).
+The bench (`shaders.html`, `src/app/bench/`) draws one village both ways in one go (`?mode=` or `#classic`/`#surface`
+for one): the surface, and one material per look with InstancedMesh and a SkinnedMesh per posed copy. Frames are
+timed until the GPU has finished them (WebGPU: `onSubmittedWorkDone`; WebGL 2, `?gl` or where WebGPU is missing:
+a pixel read back), so the screen's refresh caps neither. `npm run dev`, then `npm run bench:shaders` (headless,
+prints the numbers; `BENCH_GPU=1` on a machine with a graphics card). Built as a static page it also runs as a
+claude.ai artifact ("World shader bench"), for a look on any computer.
 
 Measured in the cloud (SwiftShader, 2026-12-04), 20 looks, 244 objects the classic way:
 
