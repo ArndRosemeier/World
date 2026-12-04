@@ -25,6 +25,7 @@
  */
 import { clamp, smoothstep } from '@futuremagic/core';
 import type { Site } from '../land/site';
+import { clearedShares } from './camp';
 import { saltedSeed, SALT, streamRandom } from './random';
 import { FIELD, GUILDS, mutable, NONE, type SimState } from './state';
 import type { Columns } from './table';
@@ -227,6 +228,8 @@ interface Scratch {
   x: Float64Array;
   rate: Float64Array;
   seedling: Float64Array;
+  /** Per cell, the share the camps' clearings take now (camp.ts `clearedShares`). */
+  cleared: Float32Array;
 }
 
 const SCRATCH = new WeakMap<SimState, Scratch>();
@@ -237,10 +240,29 @@ function scratchOf(state: SimState): Scratch {
     const N = state.fieldSide * state.fieldSide, land: number[] = [];
     for (let k = 0; k < N; k++) if (state.field.land[k]) land.push(k);
     s = { cells: Int32Array.from(land), cover: new Float32Array(N * GUILDS), grazers: new Float32Array(N), next: new Float32Array(N), seen: new Float64Array(N).fill(Number.NaN), queue: new Int32Array(N),
-      near: new Float64Array(GUILDS), x: new Float64Array(GUILDS), rate: new Float64Array(GUILDS), seedling: new Float64Array(GUILDS).fill(1) };
+      near: new Float64Array(GUILDS), x: new Float64Array(GUILDS), rate: new Float64Array(GUILDS), seedling: new Float64Array(GUILDS).fill(1), cleared: new Float32Array(N) };
     SCRATCH.set(state, s);
   }
   return s;
+}
+
+/**
+ * The camps' clearings (camp.ts): where one has spread since the last step, the trees felled there are gone from the
+ * cover (as many as stood on the share it took of the wild); while it stands, no tree grows back there (the woods'
+ * room, `growFields`). Left, it shrinks as its people's felling grows over, and the woods seed back in.
+ */
+function clearWoods(state: SimState, f: Columns<typeof FIELD>, sc: Scratch): void {
+  const n = state.fieldSide, now = sc.cleared, cells = sc.cells;
+  clearedShares(state.sites, n, state.size / n, state.size, now);
+  for (let c = 0; c < cells.length; c++) {
+    const k = cells[c]!, was = f.cleared[k]!, is = now[k]!;
+    if (is > was) {
+      const wild = 1 - f.tilled[k]!, keep = Math.min(1, Math.max(0, wild - is) / Math.max(1e-6, wild - was));
+      f.cover[k * GUILDS + BROADLEAF] = f.cover[k * GUILDS + BROADLEAF]! * keep;
+      f.cover[k * GUILDS + PINE] = f.cover[k * GUILDS + PINE]! * keep;
+    }
+    f.cleared[k] = is;
+  }
 }
 
 /**
@@ -251,6 +273,7 @@ function scratchOf(state: SimState): Scratch {
 export function growFields(state: SimState, step: number, y0: number, dt: number, stats: FieldStats): void {
   const f = mutable(state).field, n = state.fieldSide, sc = scratchOf(state), cells = sc.cells;
   const cover = f.cover, room = f.room, old = sc.cover, oldG = sc.grazers, next = sc.next;
+  clearWoods(state, f, sc);
   old.set(cover);
   oldG.set(f.grazers);
   const dry = dryness(state.seed, Math.floor(y0 + dt / 2));
@@ -293,13 +316,13 @@ export function growFields(state: SimState, step: number, y0: number, dt: number
   for (let g = 0; g < GUILDS; g++) rate[g] = GUILD[g]!.growth * grow * vigour;
   // (Out of the growing season nothing grows or seeds, and the grazed forage does not grow back.)
   for (let c = 0; c < (grow > 0 ? cells.length : 0); c++) {
-    const k = cells[c]!, b = k * GUILDS, P = pressure[k]!, wild = 1 - tilled[k]!;
+    const k = cells[c]!, b = k * GUILDS, P = pressure[k]!, wild = 1 - tilled[k]!, woods = Math.max(0, wild - f.cleared[k]!);
     for (let g = 0; g < GUILDS; g++) X[g] = old[b + g]!;
     const trees = expm(-SEEDLINGS * P);
     seedling[BROADLEAF] = trees; seedling[PINE] = trees;
     let seeded = false;
     for (let g = 0; g < GUILDS; g++) {
-      const x = X[g]!, Kg = room[b + g]! * wild, K = Kg > MIN_ROOM ? Kg : MIN_ROOM, row = COMPETE[g]!;
+      const x = X[g]!, Kg = room[b + g]! * (g === BROADLEAF || g === PINE ? woods : wild), K = Kg > MIN_ROOM ? Kg : MIN_ROOM, row = COMPETE[g]!;
       // No room and none of it here (trees over the treeline, anything on bare rock): nothing to grow.
       if (Kg <= 0 && x < 1e-9) { cover[b + g] = 0; continue; }
       const keff = Kg - (row[0]! * X[0]! + row[1]! * X[1]! + row[2]! * X[2]! + row[3]! * X[3]! - x);

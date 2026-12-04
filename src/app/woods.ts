@@ -5,7 +5,8 @@
  * it. So the woods grow and shrink at their edges and no tree moves, as with the ground's woods from afar
  * (materials.ts TERRAIN). Within a hectare the canopy wanders into stands, groves and clumps (as those woods do),
  * each broadleaf species keeps to stands of its own, and nothing grows where the drawn ground is not soil (water,
- * rock, sand: the tiles' `plants`), on tilled land, or in a camp's huts and middle (`clearings`).
+ * rock, sand: the tiles' `plants`), on tilled land, or in a camp's clearing (`campClearings`: its huts, its middle and
+ * the wood its people felled; the woods beyond are as thick as the cell's canopy over what the fields and clearings leave).
  *
  * Squares of any size agree where they overlap: a near square holds every plant on a lattice of NEAR_SPACING, a far
  * square a thinned set of bigger trees that each stand for the near ones round them (drawn as hulls).
@@ -14,7 +15,7 @@
  */
 import { clamp, deriveSeed, hash2f, Noise, smoothstep } from '@futuremagic/core';
 import type { Site } from '../land/site';
-import { BROADLEAF, GUILDS, HEATH, hutSpot, PEOPLES, PINE, EMPTY, type SimState } from '../sim';
+import { BROADLEAF, clearingRadius, EMPTY, GUILDS, HEATH, hutSpot, PEOPLES, PINE, type SimState } from '../sim';
 
 export const WOODS_STRIDE = 6;
 
@@ -62,6 +63,7 @@ const MIN_SOIL = 0.5;
 export interface WoodsFields {
   readonly cover: ArrayLike<number>;
   readonly tilled: ArrayLike<number>;
+  readonly cleared: ArrayLike<number>;
 }
 export type WoodsSite = Pick<Site, 'n' | 'cell' | 'size' | 'temperature' | 'moisture' | 'soil'>;
 /** The ground as drawn: its height, and how much of it is soil plants grow on (0..1). */
@@ -86,7 +88,7 @@ export class WoodsNoise {
   }
 }
 
-/** The fields' covers at (x, z), read between the cells' middles: broadleaf, pine, heath and tilled into `out`. */
+/** The fields' covers at (x, z), read between the cells' middles: broadleaf, pine, heath, tilled and cleared into `out`. */
 function fieldsAt(f: WoodsFields, s: WoodsSite, x: number, z: number, out: Float64Array): void {
   const u = (x + s.size / 2) / s.cell - 0.5, v = (z + s.size / 2) / s.cell - 0.5;
   const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
@@ -99,6 +101,7 @@ function fieldsAt(f: WoodsFields, s: WoodsSite, x: number, z: number, out: Float
     out[1] += w * f.cover[k * GUILDS + PINE]!;
     out[2] += w * f.cover[k * GUILDS + HEATH]!;
     out[3] += w * f.tilled[k]!;
+    out[4] += w * f.cleared[k]!;
   }
 }
 
@@ -108,7 +111,7 @@ function fieldsAt(f: WoodsFields, s: WoodsSite, x: number, z: number, out: Float
  */
 export function placeWoods(noise: WoodsNoise, fields: WoodsFields, site: WoodsSite, ground: WoodsGround, x0: number, z0: number, side: number, spacing: number): Float32Array {
   const seed = noise.seed, near = spacing === NEAR_SPACING, thin = (spacing / NEAR_SPACING) ** 2, area = NEAR_SPACING ** 2;
-  const at = new Float64Array(4), weight = new Float64Array(BROAD.length), out: number[] = [];
+  const at = new Float64Array(5), weight = new Float64Array(BROAD.length), out: number[] = [];
   const n = Math.round(side / spacing), gi0 = Math.round(x0 / spacing), gj0 = Math.round(z0 / spacing);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const gi = gi0 + i, gj = gj0 + j, roll = hash2f(seed, gi * 7 + spacing, gj);
@@ -116,11 +119,12 @@ export function placeWoods(noise: WoodsNoise, fields: WoodsFields, site: WoodsSi
     // Where it stands (the records hold 32-bit floats): read there, so a plant at a field's edge keeps to its side.
     const x = Math.fround((gi + hash2f(seed + 1, gi, gj)) * spacing), z = Math.fround((gj + hash2f(seed + 2, gi, gj)) * spacing);
     fieldsAt(fields, site, x, z, at);
-    // A cell's covers are its means, its fields (tilled, no wild there) included: the fields lie in blobs over the
-    // tilled share, and the wild beyond them is as thick as the means over the wild share.
+    // A cell's covers are its means, its fields and clearings (no wild there) included: the fields lie in blobs over
+    // the tilled share (the clearings are the camps', `campClearings`), and the wild beyond is as thick as the means
+    // over what they leave.
     const tilled = at[3]!;
     if (tilled > 0 && clamp(0.5 + 0.8 * noise.fields.n2(x / 45, z / 45), 0.001, 0.999) <= tilled) continue;
-    const wild = Math.max(0.05, 1 - tilled), canopy = Math.min(1, (at[0]! + at[1]!) / wild), heath = Math.min(1, at[2]! / wild);
+    const wild = Math.max(0.05, 1 - tilled - at[4]!), canopy = Math.min(1, (at[0]! + at[1]!) / wild), heath = Math.min(1, at[2]! / wild);
     // The canopy wanders where the woods are open or thinning (stands of two dozen trees across, groves, clumps);
     // closed woods stay closed and open land open.
     const between = 2 * Math.sqrt(clamp(canopy * (1 - canopy), 0, 0.25)), c = noise.cover;
@@ -163,33 +167,38 @@ function broadleafAt(noise: WoodsNoise, site: WoodsSite, x: number, z: number, w
   return BROAD.length - 1;
 }
 
-/** Metres a tree keeps from a hut's walls (its crown), and a shrub. */
-const TREE_KEEP = 3, SHRUB_KEEP = 1;
+/** Metres a tree keeps from a hut's walls (its crown), and a shrub; how far a felled clearing's edge wanders (m). */
+const TREE_KEEP = 3, SHRUB_KEEP = 1, EDGE_WANDER = 6;
+/** Floats a clearing circle holds: x, z, its radius for trees and for shrubs, how far its edge wanders. */
+export const CLEARING_STRIDE = 5;
 
 /**
- * The camps' clearings within `reach` of (x, z): circles (x, z, radius) round every hut standing and the next going
- * up (`hutSpot`), and round each camp's middle. Trees keep their crowns out of them (`cleared`).
+ * The camps' clearings within `reach` of (x, z), as circles (CLEARING_STRIDE floats): round every hut standing and
+ * the next going up (`hutSpot`) and round each camp's middle, which trees keep their crowns out of; and the wood its
+ * people felled (camp.ts `clearingRadius`), its edge wandering, where shrubs come back at the rim.
  */
-export function clearings(S: SimState['sites'], x: number, z: number, reach: number, spot: Float64Array): number[] {
+export function campClearings(S: SimState['sites'], x: number, z: number, reach: number, spot: Float64Array): number[] {
   const out: number[] = [];
   for (let s = 0; s < S.people.length; s++) {
     const p = S.people[s]!;
     if (p === EMPTY || Math.hypot(S.x[s]! - x, S.z[s]! - z) > reach) continue;
-    const [w, , l] = PEOPLES[p]!.hutShape, half = 0.5 * Math.max(w, l);
-    out.push(S.x[s]!, S.z[s]!, half + 2);
+    const [w, , l] = PEOPLES[p]!.hutShape, half = 0.5 * Math.max(w, l), felled = clearingRadius(S, s);
+    if (felled > 0) out.push(S.x[s]!, S.z[s]!, felled, 0.8 * felled, EDGE_WANDER);
+    out.push(S.x[s]!, S.z[s]!, half + 2 + TREE_KEEP, half + 2 + SHRUB_KEEP, 0);
     for (let q = 0; q <= S.huts[s]!; q++) {
       hutSpot(S, s, q, 1, spot);
-      out.push(spot[0]!, spot[1]!, half * Math.SQRT2);
+      out.push(spot[0]!, spot[1]!, half * Math.SQRT2 + TREE_KEEP, half * Math.SQRT2 + SHRUB_KEEP, 0);
     }
   }
   return out;
 }
 
-/** Whether a plant of `kind` at (x, z) stands in one of the `circles` (`clearings`). */
-export function cleared(circles: readonly number[], x: number, z: number, kind: number): boolean {
-  const keep = isTree(kind) ? TREE_KEEP : SHRUB_KEEP;
-  for (let c = 0; c < circles.length; c += 3) {
-    const r = circles[c + 2]! + keep, dx = x - circles[c]!, dz = z - circles[c + 1]!;
+/** Whether a plant of `kind` at (x, z) stands in one of the `circles` (`campClearings`). */
+export function inClearing(noise: WoodsNoise, circles: readonly number[], x: number, z: number, kind: number): boolean {
+  const tree = isTree(kind);
+  for (let c = 0; c < circles.length; c += CLEARING_STRIDE) {
+    const wander = circles[c + 4]!, r = circles[c + (tree ? 2 : 3)]! + (wander > 0 ? wander * noise.cover.n2(x / 25 + 7.7, z / 25 - 3.1) : 0);
+    const dx = x - circles[c]!, dz = z - circles[c + 1]!;
     if (dx * dx + dz * dz < r * r) return true;
   }
   return false;

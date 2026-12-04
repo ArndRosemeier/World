@@ -3,21 +3,21 @@
 One screen, overwritten in place; true before a report reaches Arnd. Decisions go to the ledger, not here.
 
 ```
-reconciled: branch claude/project-thread-aqhn7e (huts built near the eye, ledger row 34) · 2026-12-04
+reconciled: branch claude/project-thread-aqhn7e (timber felled, the trees' places; ledger row 35) · 2026-12-04
 
 DONE  | M0 | sim core, headless runner, view, cognition testbed (npm run testbed, in CI) | src=docs/DESIGN.md
 DONE  | M1 | @futuremagic/land (AssetGenerator #225, #226), MasterWorld on it (#606, golden unchanged), the peninsula, places on land, ground tiles in the view, eye to 60 km | src=docs/DESIGN.md
 DONE  | fix | the land looks like a real place from 60 km: fractal coast, drowned valleys, an isthmus narrowing to its saddle (AssetGenerator #227) | src=ledger row 16
 DONE  | fix | dramatic mesas in the mix, rivers from 4 km², sea cliffs drawn as rock, tiles let go keep the shared index (AssetGenerator #228) | src=ledger row 17
 DONE  | M2 | living plants: fields of four guilds a hectare, small grazers, fires and succession; the observatory and its gate (in CI); the 2D map; the 3D ground and woods from the fields | src=docs/DESIGN.md
-QUEUE | M2+ | trees as 3D models near the eye (@futuremagic/vegetation, instanced; MasterWorld's drawing moved into the package) over the crowns on the ground: Arnd's standard, realistic up close (ledger row 34) | src=ledger row 18
+DOING | M2+ | trees as 3D models near the eye: their places from the sim's woods done (src/app/woods.ts); the drawing on the surface shader once the shader move lands (levels and culling, sway, leaf atlas with mips, translucency) | src=ledger row 35
 DONE  | M3 | first animals: 15 kinds (beasts and birds) living from the fields and each other, herds and packs planning as one, history mode; living and history agree (test/fauna.test.ts); 50 years stable in the observatory (in CI); dots, legend and inspector on the map, blocks in 3D | src=docs/DESIGN.md
 QUEUE | M3+ | the library's animal models near the eye (WildMesh3D from PrivateAssets, loaded at run time with a licence note; never in this repo) | src=ledger row 21
 DONE  | M4 | first people: five peoples (humans, dwarves, elves, halflings, orcs) as data, factions and standings, bands that gather, hunt and move by need, villages with huts, stores and fields from needs alone; living and history agree (test/people.test.ts); the gate on seeds 1–4 (villages from year 2, 11–14 late; in CI, a job per seed); camps, villages, crops and people on the map, huts and people in 3D | src=docs/DESIGN.md
 QUEUE | M4+ | farm animals, with the settlements | src=ledger row 22
 DONE  | M4+ | the people near the eye as Actors' crowd figures: five races, men, women and children, dressed and walking, working, resting (Actors 0.39.3) | src=ledger row 33
 DONE  | M4+ | huts are built: builders at the hut going up, its stages near the eye; each people's houses (settlement package) and the elves' flets | src=ledger row 34
-QUEUE | M4+ | timber felled from the woods near a site for its huts, logs carried; a fallen hut a ruin | src=ledger row 34
+DOING | M4+ | timber felled round the camps (the sim: clearings, fellers, haulers done); near the eye: stumps, the log pile filling, chopping and carrying figures, with the trees' drawing; a fallen hut a ruin | src=ledger row 35
 QUEUE | M4+ | the ground up close: grass, soil, trodden paths; crops in the fields | src=ledger row 34
 DONE  | fix | stores under a roof keep (a sixth spoils in a year, not 70 %): the dwarves hold (72–85 to 70–133 after 50 years); the gate checks every people against its own start | src=ledger row 32
 QUEUE | tune | the elves drift down on three seeds (65–82 % of their start after 50 years, under one elf generation); the humans triple on seed 2 | src=ledger row 32

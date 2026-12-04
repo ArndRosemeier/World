@@ -3,7 +3,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isTree, NEAR_SPACING, placeWoods, WOOD_KINDS, WOODS_STRIDE, WoodsNoise, cleared, type WoodsFields, type WoodsGround, type WoodsSite } from '../src/app/woods';
+import { inClearing, isTree, NEAR_SPACING, placeWoods, WOOD_KINDS, WOODS_STRIDE, WoodsNoise, type WoodsFields, type WoodsGround, type WoodsSite } from '../src/app/woods';
 import { BROADLEAF, GUILDS, HEATH, PINE } from '../src/sim';
 
 /** A square of 8 × 8 hectares: one cover everywhere unless `cell` sets it per cell. */
@@ -12,7 +12,7 @@ function world(cover: (k: number, g: number) => number, tilled = 0): { fields: W
   const N = n * n, fill = (v: number): Float32Array => new Float32Array(N).fill(v);
   const c = new Float32Array(N * GUILDS);
   for (let k = 0; k < N; k++) for (let g = 0; g < GUILDS; g++) c[k * GUILDS + g] = cover(k, g);
-  return { fields: { cover: c, tilled: fill(tilled) }, site: { n, cell: CELL, size: SIZE, temperature: fill(9), moisture: fill(0.6), soil: fill(1) } };
+  return { fields: { cover: c, tilled: fill(tilled), cleared: fill(0) }, site: { n, cell: CELL, size: SIZE, temperature: fill(9), moisture: fill(0.6), soil: fill(1) } };
 }
 const flat: WoodsGround = { height: () => 10, soil: () => 1 };
 const noise = new WoodsNoise(7);
@@ -72,8 +72,14 @@ test('woods: far squares hold fewer, bigger trees and no shrubs', () => {
 });
 
 test('woods: plants keep out of a camp\'s clearings, trees further than shrubs', () => {
-  const circles = [0, 0, 4];
-  assert.ok(cleared(circles, 6, 0, 0), 'a tree 2 m off a hut keeps its crown away');
-  assert.ok(!cleared(circles, 6, 0, WOOD_KINDS.length - 1), 'a shrub 2 m off a hut may stand');
-  assert.ok(!cleared(circles, 9, 0, 0));
+  const hut = [0, 0, 7, 5, 0];
+  assert.ok(inClearing(noise, hut, 6, 0, 0), 'a tree 2 m off a hut keeps its crown away');
+  assert.ok(!inClearing(noise, hut, 6, 0, WOOD_KINDS.length - 1), 'a shrub 2 m off a hut may stand');
+  assert.ok(!inClearing(noise, hut, 9, 0, 0));
+  // A felled clearing's edge wanders, but no further than it says.
+  const felled = [0, 0, 50, 40, 6];
+  assert.ok(inClearing(noise, felled, 0, 43, 0) && !inClearing(noise, felled, 0, 57, 0));
+  let out = 0;
+  for (let a = 0; a < 64; a++) if (!inClearing(noise, felled, 50 * Math.cos(a / 10), 50 * Math.sin(a / 10), 0)) out++;
+  assert.ok(out > 8 && out < 56, `the edge wanders: ${out} of 64 points on the circle stand outside`);
 });
