@@ -41,7 +41,8 @@ try {
   if (stray.length) problems.push(`shaders outside the set (${SHADERS.join(', ')}): ${stray.join(', ')}`);
   if (r.repeats) problems.push(`${r.repeats} shaders built again alike`);
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  await page.screenshot({ path: out });
+  // A software GPU (the cloud's) takes long over a frame of grass and woods.
+  await page.screenshot({ path: out, timeout: 300_000 });
   console.log(`saved ${out}`);
 } finally {
   await browser.close();

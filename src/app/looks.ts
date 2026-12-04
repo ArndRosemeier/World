@@ -58,3 +58,9 @@ export const CROWN_FAR_LOOK = LOOKS.add({
   patterns: [{ op: 'fbm', scale: 0.9, strength: 0.45, color: '#0d1408' }, { op: 'fbm', scale: 2.4, strength: 0.25, color: '#2a3418' }],
 });
 export const TRUNK_FAR_LOOK = LOOKS.add({ name: 'trunk far', color: '#ffffff', roughness: 0.95, sway: 1 });
+
+/**
+ * The grass standing up near the eye (grass.ts): blades coloured per vertex (darker at the root), tinted per patch to
+ * the colour the ground's grass shows there; a little light through them against the sun; swaying.
+ */
+export const GRASS_LOOK = LOOKS.add({ name: 'grass', color: '#ffffff', roughness: 0.85, sway: 1, translucency: 0.45 });

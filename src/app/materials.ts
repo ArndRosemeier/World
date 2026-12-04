@@ -15,8 +15,8 @@
 import { Kinds, INSTANCE_ATTRIBUTES, Surface, SURFACE_ATTRIBUTES } from '@futuremagic/stage';
 import { swayed, WIND_DIR, woodsFromAfar } from '@futuremagic/vegetation/node';
 import {
-  abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, exp, float, int, max, mix, mx_noise_float, normalize, normalWorld, positionWorld,
-  smoothstep, step, texture, time, uniform, uv, vec2, vec3, vec4, vertexColor,
+  abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, exp, float, int, max, mix, normalize, normalWorld, positionWorld,
+  smoothstep, step, texture, time, uniform, uv, vec3, vec4, vertexColor,
 } from 'three/tsl';
 import {
   BufferGeometry, Color, DataArrayTexture, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, MeshBasicNodeMaterial, MeshStandardNodeMaterial, NoColorSpace,
@@ -24,6 +24,7 @@ import {
 } from 'three/webgpu';
 import type { GroundLayer } from '../host/textures';
 import { FIELD_CELL, MAP_SIZE } from '../land';
+import { PATCH_TEXELS, PATCH_TILE, PATCHES, patchNoise } from './floor';
 
 const NO_SHADOW = { cast: false, receive: false } as const;
 
@@ -72,8 +73,15 @@ export const GROUND_PICTURE = 512;
 const DETAIL_FULL = 60, DETAIL_END = 200;
 /** How much a picture's relief decides which layer shows where two meet (a tuft of grass over soil, not a blur). */
 const RELIEF = 0.5;
-/** How strongly the patches of each layer wander round their share (0: as even as the share; 1: from none to twice it). */
-const PATCHES = 0.7;
+/**
+ * The patches the ground's layers lie in near the eye (floor.ts `patchNoise`): a tile of noise over PATCH_TILE metres,
+ * read between texels; the grass standing up (grass.ts) reads the same bytes, so it grows in the ground's grass patches.
+ */
+export const PATCH_NOISE = new DataTexture(patchNoise(), PATCH_TEXELS, PATCH_TEXELS, RGBAFormat, UnsignedByteType);
+PATCH_NOISE.colorSpace = NoColorSpace;
+PATCH_NOISE.wrapS = RepeatWrapping; PATCH_NOISE.wrapT = RepeatWrapping;
+PATCH_NOISE.magFilter = LinearFilter; PATCH_NOISE.minFilter = LinearFilter; PATCH_NOISE.generateMipmaps = false;
+PATCH_NOISE.needsUpdate = true;
 
 /** A texture array of the ground's pictures: colours (sRGB) or normals and relief (`NoColorSpace`), mipmapped. */
 function pictures(data: Uint8Array, size: number, space: ColorSpace): DataArrayTexture {
@@ -154,7 +162,7 @@ export const GROUND = KINDS.define('ground', ['position', 'normal', 'color', 'pl
   const near = D.on.mul(float(1).sub(smoothstep(DETAIL_FULL, DETAIL_END, dist)));
   const soil = clamp(float(1).sub(share.r).sub(share.g).sub(share.b), 0, 1);
   const shares = [share.r, share.g, share.b, soil];
-  const a = mx_noise_float(p.mul(0.09)).mul(PATCHES), b = mx_noise_float(p.mul(0.09).add(vec2(31.7, 11.3))).mul(PATCHES);
+  const patch = texture(PATCH_NOISE, p.div(PATCH_TILE)), a = patch.r.mul(2).sub(1).mul(PATCHES), b = patch.g.mul(2).sub(1).mul(PATCHES);
   // Where there is no soil: sand (yellow) or scree (grey); water (blue: a river's bed, a lake's) stays its colour.
   const sandy = smoothstep(0.05, 0.25, own.r.sub(own.b)), bare = float(1).sub(living), wet = smoothstep(0.01, 0.06, own.b.sub(own.r));
   const weight = [

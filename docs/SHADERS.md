@@ -42,7 +42,7 @@ World's view draws with three material shaders and three's output transform, wha
 
 | Shader | Kind | Draws |
 | --- | --- | --- |
-| ground | `GROUND` (`src/app/materials.ts`) | the land's tiles and the open sea (the sea carries the ground's attributes: its colour, no plants); near the eye six pictures (texgen's natural ground, one texture array of colours and one of normals and relief: 12 samples a pixel), blended by the fields' shares and their relief (2026-12-04, ledger row 40) |
+| ground | `GROUND` (`src/app/materials.ts`) | the land's tiles and the open sea (the sea carries the ground's attributes: its colour, no plants); near the eye six pictures (texgen's natural ground, one texture array of colours and one of normals and relief: 12 samples a pixel), blended by the fields' shares in patches (a tile of noise, one sample: no noise computed per pixel) and their relief (2026-12-04, ledger rows 40, 41) |
 | surface | `SURFACE` (`src/app/materials.ts`; the shader is `@futuremagic/stage`'s `Surface`) | every marker (agents, places, animals, people and huts far off, dragons), the huts, trees and shrubs near the eye (their looks in `src/app/looks.ts`), and the people near the eye: Actors' crowd figures (0.40.0) draw through `SURFACE_TABLES`, their hair layers of its albedo array, their poses frames of its atlas, their colours rows of its palette |
 | glow | `GLOW` (`src/app/materials.ts`) | the overlays' dots (`src/app/overlay.ts`): an instanced quad each, a fixed size in pixels, blended over the view, not lit, not tone-mapped; a camp's ring (a strength below 0). Its own shader because it is a job the surface cannot do: blended light, sized on the screen (2026-12-04, ledger row 39) |
 | outputColorTransform | three's | tone mapping and sRGB |

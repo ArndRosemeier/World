@@ -92,7 +92,11 @@ test('woods: an elf\'s flets stand among two big trees each, clear of their plat
     T.people[s] = PEOPLES.findIndex((pe) => pe.key === key); T.x[s] = x; T.z[s] = 0; T.huts[s] = huts; T.felled[s] = 0;
   };
   at(0, 'elf', 0, 3); at(1, 'human', 400, 3);
-  const spot = new Float64Array(3), { clearings, hosts } = campWoods(S, 0, 0, 1000, spot);
+  const spot = new Float64Array(3), { clearings, hosts, trodden } = campWoods(S, 0, 0, 1000, spot);
+  // The grass keeps off each camp's middle and the floors of the huts on the ground (the next going up too), not under flets.
+  assert.equal(trodden.length / 3, 2 + 4);
+  hutSpot(S, 1, 3, 1, spot);
+  assert.ok(trodden.some((_, c) => c % 3 === 0 && Math.hypot(trodden[c]! - spot[0]!, trodden[c + 1]! - spot[1]!) < 1e-6));
   // Two for each flet, the next one going up included; only the elves'.
   assert.equal(hosts.length / WOODS_STRIDE, 2 * 4);
   const [w, , l] = PEOPLES[S.people[0]!]!.hutShape, platform = 0.5 * Math.max(w, l) * Math.SQRT2;
