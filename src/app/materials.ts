@@ -12,8 +12,8 @@
  * of them, until Actors draws through the surface.
  */
 import { Kinds, INSTANCE_ATTRIBUTES, Surface, SURFACE_ATTRIBUTES } from '@futuremagic/stage';
-import { woodsFromAfar } from '@futuremagic/vegetation/node';
-import { attribute, cameraPosition, cameraViewMatrix, clamp, float, max, mix, normalize, normalWorld, positionWorld, texture, uniform, vec4, vertexColor } from 'three/tsl';
+import { swayed, WIND_DIR, woodsFromAfar } from '@futuremagic/vegetation/node';
+import { attribute, cameraPosition, cameraViewMatrix, clamp, float, max, mix, normalize, normalWorld, positionWorld, texture, time, uniform, vec4, vertexColor } from 'three/tsl';
 import { BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, MeshStandardNodeMaterial, RGBAFormat, SRGBColorSpace, UnsignedByteType } from 'three/webgpu';
 import { FIELD_CELL, MAP_SIZE } from '../land';
 
@@ -46,8 +46,8 @@ export const FIELD_TEXTURES = { ground: fieldTexture(), crowns: fieldTexture() }
 /** The trees' spacing in the woods drawn on the ground, metres. */
 const TREE_SPACING = 7;
 /**
- * Where the woods painted on the ground begin, by horizontal distance from the eye (m): none nearer than `start`,
- * all from `start + width` on (the 3D trees stand nearer). Until there are 3D trees, from the eye on.
+ * Where the woods painted on the ground begin, by distance from the eye (m): none nearer than `start`, all from
+ * `start + width` on, where the 3D trees (trees.ts) have thinned out. Until there are 3D trees, from the eye on.
  */
 export const PAINTED_WOODS = { start: uniform(0), width: uniform(1) };
 
@@ -64,15 +64,24 @@ export const GROUND = KINDS.define('ground', ['position', 'normal', 'color', 'pl
   const ground = texture(FIELD_TEXTURES.ground, at), crowns = texture(FIELD_TEXTURES.crowns, at);
   const living = attribute<'float'>('plants', 'float').mul(ground.a);
   const floor = mix(vertexColor().rgb, ground.rgb, living);
-  const far = positionWorld.xz.sub(cameraPosition.xz).length().sub(PAINTED_WOODS.start).div(max(PAINTED_WOODS.width, float(1e-3)));
+  const far = positionWorld.sub(cameraPosition).length().sub(PAINTED_WOODS.start).div(max(PAINTED_WOODS.width, float(1e-3)));
   const woods = woodsFromAfar(floor, crowns.rgb, crowns.a.mul(living).mul(clamp(far, 0, 1)), float(TREE_SPACING), positionWorld);
   m.colorNode = woods.color;
   m.normalNode = normalize(cameraViewMatrix.mul(vec4(normalize(normalWorld.add(woods.bump.mul(0.9))), 0)).xyz);
   return m;
 }, NO_SHADOW);
 
-/** The view's surface: its look table (looks.ts adds the rows), albedo array, pose atlas and palette. */
-export const SURFACE_TABLES = new Surface();
+/** The wind's strength: 0 calm, 1 a strong breeze, 2 a storm (@futuremagic/vegetation `swayed`). */
+export const WIND = uniform(0.5);
+/**
+ * The view's surface: its look table (looks.ts adds the rows), albedo array (pictures 1024 a side: bark and leaves
+ * are seen from a step away), pose atlas and palette. Everything on it sways in the woods' wind (@futuremagic/vegetation
+ * `swayed`, its cards fluttering as much as their look says).
+ */
+export const SURFACE_TABLES = new Surface({
+  albedoSize: 1024, windDir: WIND_DIR,
+  wind: (where, dir, p, n, w) => swayed(time, WIND, where, dir, p, n, w, 1, float(0)),
+});
 
 /**
  * The surface's kind. Built when its first mesh is added (`late`: a stand-in of the warm-up would have none of its
