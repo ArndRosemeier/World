@@ -33,15 +33,15 @@ export function shardRanges(agents: number, n: number): [number, number][] {
   return out;
 }
 
-/** Each of `n` shards' agents and animal slots. */
+/** Each of `n` shards' agents, animal slots and person slots. */
 export function shardsOf(state: SimState, n: number): ShardRange[] {
-  const a = shardRanges(state.agentCount, n), b = shardRanges(state.animalSlots, n);
-  return a.map(([lo, hi], s) => ({ lo, hi, alo: b[s]![0], ahi: b[s]![1] }));
+  const a = shardRanges(state.agentCount, n), b = shardRanges(state.animalSlots, n), c = shardRanges(state.personSlots, n);
+  return a.map(([lo, hi], s) => ({ lo, hi, alo: b[s]![0], ahi: b[s]![1], flo: c[s]![0], fhi: c[s]![1] }));
 }
 
 /** Room for a shard's intents. */
 function capacityOf(r: ShardRange): number {
-  return (r.hi - r.lo) * PER_AGENT + (r.ahi - r.alo) * PER_ANIMAL;
+  return (r.hi - r.lo) * PER_AGENT + (r.ahi - r.alo + r.fhi - r.flo) * PER_ANIMAL;
 }
 
 /** Every shard on this thread, one after the other. */

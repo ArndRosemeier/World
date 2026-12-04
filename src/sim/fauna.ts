@@ -25,38 +25,32 @@
  * a copy of the state, with no cache, goes on the same as the original.
  */
 import { clamp, smoothstep } from '@futuremagic/core';
+import { placeWithGroups } from './bodies';
+import { aliveAt, birthAt, box, buildSat, cellAtPoint, cellsByCoarse, Draws, feedCondition, FEMALE, hungerOf, MALE, oldAge, newLife, riskDay, takeSlot, woodsLike, zeros, type Brood, type Slots } from './life';
 import { BROADLEAF, forageSeason, GRASS, greenAt, HEATH, PINE, PLANT_STEP, standingAt } from './plants';
 import { SALT, saltedSeed, streamRandom } from './random';
 import { CREPUSCULAR, DIURNAL, grazes, HERBIVORE, NOCTURNAL, OMNIVORE, OVERLAP, PREY, SPECIES, SPECIES_COUNT, type Species } from './species';
-import { EMPTY, GUILDS, movingAt, mutable, NONE, positionAt, setLeg, type PublicColumns, type SimState } from './state';
+import { EMPTY, GUILDS, mutable, NONE, positionAt, setLeg, type PublicColumns, type SimState } from './state';
 
 type Groups = PublicColumns['groups'];
 import { DAY, HOUR, YEAR, yearsAt } from './time';
 
-export const FEMALE = 0, MALE = 1;
+export { FEMALE, MALE } from './life';
 
 /** Why an animal died (ANIMAL `cause`). */
-export const CAUSES = ['', 'old age', 'hunger', 'illness or mishap', 'hunted'] as const;
-export const OLD_AGE = 1, HUNGER = 2, MISHAP = 3, HUNTED = 4;
+export const CAUSES = ['', 'old age', 'hunger', 'illness or mishap', 'hunted', 'killed by people'] as const;
+export const OLD_AGE = 1, HUNGER = 2, MISHAP = 3, HUNTED = 4, KILLED = 5;
 
 /** What a group's plan for the day is for (GROUP `purpose`). */
 export const PURPOSES = ['going to better food', 'staying on good food', 'keeping clear of hunters', 'hunting', 'feeding on a kill', 'looking for prey', 'asleep in its den', 'wandering to new ground', 'scavenging at a kill'] as const;
 export const P_FOOD = 0, P_STAY = 1, P_SAFE = 2, P_HUNT = 3, P_FEED = 4, P_SEEK = 5, P_DEN = 6, P_WANDER = 7, P_SCAVENGE = 8;
 
-/** What a body is doing (BODY `mode`): set by the living ticks (beasts.ts), and by `placeBodies`. */
-export const UNPLACED = 0, WALKING = 1, RUNNING = 2, GRAZING = 3, RESTING = 4, DEAD = 5;
-export const MODES = ['', 'walking', 'running', 'grazing', 'resting', 'dead'] as const;
-
 /** The grid the groups are counted on, metres a side. */
 export const COARSE = 1_000;
 /** Forage quality of each guild's cover (grass, heath, broadleaf, pine) for the herbivores. */
 const QUALITY = [1, 0.6, 0.9, 0.45];
-/** How fast condition follows feeding: a day's share (about three weeks to settle). */
-const CONDITION = 1 - Math.exp(-1 / 20);
 /** Deaths per year of hunger at condition 0 (none above `WELL_FED`). */
 const STARVE = 8, WELL_FED = 0.75;
-/** The condition below which a female does not breed, and above which she always does (smoothly between). */
-const BREED: readonly [number, number] = [0.45, 0.85];
 /** How much a hunter near makes a place unsafe (per hunter in the 3 x 3 km round it). */
 const FEAR = 0.15;
 /** Small grazers a hectare at which a hunter of them catches half what it could. */
@@ -81,6 +75,15 @@ const FIND_HALF = 4;
 const SCRAPS = 0.5;
 /** How far a scavenger sees a kill, metres. */
 const SCAVENGE = 5_000;
+/**
+ * A band's hunters: the chance a day of bringing down an animal at best (a good band, game thick), and the game a km²
+ * (animals, weighted by how much they like them and how thick their kind is) at which it is half that. So hunting
+ * falls off as the game thins and the herds hold on near people (about half their numbers where people are thick).
+ * Hunters go after the kinds that are thick in their reach: a kind counts by its animals a km² there over that and
+ * `PEOPLE_KIND_HALF` (a hunter's switching from scarce game to plentiful), so a kind grown thick is hunted down and
+ * one grown thin is spared, which damps the swings of game and its wild hunters.
+ */
+const PEOPLE_HUNT = 0.06, PEOPLE_FIND_HALF = 10, PEOPLE_KIND_HALF = 3;
 /** Wanderers over the neck: chance a day while a kind is below its `immigrate` count and the neck is open. */
 const ARRIVALS = 1 / 45;
 const NECK_OPEN: readonly [number, number] = [0.3, 0.85];
@@ -101,7 +104,7 @@ export interface FaunaStats {
 }
 
 export function emptyFaunaStats(): FaunaStats {
-  return { births: new Array<number>(SPECIES_COUNT).fill(0), died: new Array<number>(SPECIES_COUNT * CAUSES.length).fill(0), kills: new Array<number>(SPECIES_COUNT).fill(0), grazersTaken: 0, arrived: new Array<number>(SPECIES_COUNT).fill(0) };
+  return { births: zeros(SPECIES_COUNT), died: zeros(SPECIES_COUNT * CAUSES.length), kills: zeros(SPECIES_COUNT), grazersTaken: 0, arrived: zeros(SPECIES_COUNT) };
 }
 
 /** Slots for a world's animals and groups: room for about three times the start's animals (fauna's cap, loud when full). */
@@ -153,8 +156,12 @@ interface Fauna {
   alive: Int32Array; males: Int32Array;
   /** The animals' and the groups' slots: where to look for a free one, and one past the highest in use. */
   animalAt: Slots; groupAt: Slots;
+  /** Where new animals go (life.ts `newLife`). */
+  brood: Brood;
   /** A hunter's choice of prey: the groups it could go after, and what each is worth. */
   pickG: Int32Array; pickV: Float64Array;
+  /** The people's hunts: each kind's animals a km² in a band's reach; each kind's animals by cell, summed (`gameGrid`), and the day they were counted for. */
+  inReach: Float64Array; game: Float64Array; gameSat: Float64Array; gameKey: number;
   /** A capacity per kind (no season), for the start's numbers. */
   total: Float64Array;
   /** Coarse grids to work in (one, and one per kind). */
@@ -175,9 +182,6 @@ interface Fauna {
   m: PublicColumns;
 }
 
-/** A table's slots in use: the lowest that may be free (`next`), and one past the highest in use (`top`). */
-interface Slots { next: number; top: number }
-
 const FAUNA = new WeakMap<SimState, Fauna>();
 
 function faunaOf(state: SimState): Fauna {
@@ -186,27 +190,25 @@ function faunaOf(state: SimState): Fauna {
   const per = Math.round(COARSE / state.fieldCell), n = state.fieldSide;
   if (Math.abs(per * state.fieldCell - COARSE) > 1e-6 || n % per !== 0) throw new Error(`fauna: the fields (${n} cells of ${state.fieldCell} m) do not split into ${COARSE} m squares`);
   const cs = n / per, cells = cs * cs, sat = (cs + 1) * (cs + 1);
-  const landCount = new Int32Array(cells + 1);
-  for (let k = 0; k < n * n; k++) if (state.field.land[k]) landCount[coarseOfField(k, n, per, cs) + 1]!++;
-  for (let c = 0; c < cells; c++) landCount[c + 1]! += landCount[c]!;
-  const land = new Int32Array(landCount[cells]!), fill = landCount.slice(0, cells);
-  for (let k = 0; k < n * n; k++) if (state.field.land[k]) land[fill[coarseOfField(k, n, per, cs)]!++] = k;
-  const G = state.groupSlots;
+  const { land, start: landStart } = cellsByCoarse(n, per, cs, (q) => state.field.land[q] === 1);
+  const G = state.groupSlots, m = mutable(state), count = new Int32Array(G), animalAt = { next: 0, top: state.animalSlots }, life = saltedSeed(state.seed, SALT.life);
   f = {
     cs, per, cells, sat, capStep: Number.NaN,
     capG: new Float64Array(SPECIES_COUNT * sat), capB: new Float64Array(SPECIES_COUNT * sat),
     homeG: new Float64Array(SPECIES_COUNT * cells), homeB: new Float64Array(SPECIES_COUNT * cells), nearG: new Float64Array(SPECIES_COUNT * cells), nearB: new Float64Array(SPECIES_COUNT * cells),
     sG: 1, sB: 1, dayKey: 0, stamp: new Int32Array(SPECIES_COUNT * cells), dCap: new Float64Array(SPECIES_COUNT * cells), dOwn: new Float64Array(SPECIES_COUNT * cells), dRiv: new Float64Array(SPECIES_COUNT * cells), dSafe: new Float64Array(SPECIES_COUNT * cells),
     own: new Float64Array(SPECIES_COUNT * sat), rivals: new Float64Array(SPECIES_COUNT * sat), crowd: new Float64Array(SPECIES_COUNT * cells), danger: new Float64Array(SPECIES_COUNT * sat), grid: new Float64Array(SPECIES_COUNT * cells),
-    land, landStart: landCount,
-    members: new Int32Array(state.animalSlots), start: new Int32Array(G + 1), count: new Int32Array(G),
+    land, landStart,
+    members: new Int32Array(state.animalSlots), start: new Int32Array(G + 1), count,
     equiv: new Float64Array(G), young: new Float64Array(G), breeder: new Int32Array(G), hasMale: new Uint8Array(G),
     inCell: new Int32Array(G), cellStart: new Int32Array(cells + 1), cellOf: new Int32Array(G).fill(-1), cellFill: new Int32Array(cells), wander: new Uint8Array(G),
-    alive: new Int32Array(SPECIES_COUNT), males: new Int32Array(SPECIES_COUNT), animalAt: { next: 0, top: state.animalSlots }, groupAt: { next: 0, top: G },
-    pickG: new Int32Array(G), pickV: new Float64Array(G), total: new Float64Array(SPECIES_COUNT),
+    alive: new Int32Array(SPECIES_COUNT), males: new Int32Array(SPECIES_COUNT), animalAt, groupAt: { next: 0, top: G },
+    pickG: new Int32Array(G), pickV: new Float64Array(G), total: new Float64Array(SPECIES_COUNT), inReach: new Float64Array(SPECIES_COUNT),
+    game: new Float64Array(SPECIES_COUNT * cells), gameSat: new Float64Array(SPECIES_COUNT * sat), gameKey: -1,
     tmp: new Float64Array(cells), gridB: new Float64Array(SPECIES_COUNT * cells),
     ground: groundOf(state, land), killed: new Int32Array(G), kills: 0,
-    herd: saltedSeed(state.seed, SALT.herd), life: saltedSeed(state.seed, SALT.life), m: mutable(state),
+    herd: saltedSeed(state.seed, SALT.herd), life, m,
+    brood: { L: m.animals, kind: m.animals.species, group: m.animals.group, mode: m.bodies.mode, count, groupCount: m.groups.count, at: animalAt, slots: state.animalSlots, what: 'animal', life },
     foodG: new Float64Array(land.length), foodH: new Float64Array(land.length), foodB: new Float64Array(land.length), foodP: new Float64Array(land.length), woods: new Float64Array(land.length),
     occupied: new Int32Array(SPECIES_COUNT * cells), occupiedN: new Int32Array(SPECIES_COUNT),
   };
@@ -233,35 +235,9 @@ function grazersIn(f: Fauna, grazers: ArrayLike<number>, c: number): number {
   return e > a ? sum / (e - a) : 0;
 }
 
-function coarseOfField(k: number, n: number, per: number, cs: number): number {
-  const i = k % n, j = (k - i) / n;
-  return Math.floor(j / per) * cs + Math.floor(i / per);
-}
-
 /** The coarse cell of a point (clamped to the map). */
 function cellAt(state: SimState, f: Fauna, x: number, z: number): number {
-  const h = state.size / 2, ci = clamp(Math.floor((x + h) / COARSE), 0, f.cs - 1), cj = clamp(Math.floor((z + h) / COARSE), 0, f.cs - 1);
-  return cj * f.cs + ci;
-}
-
-function buildSat(grid: Float64Array, go: number, out: Float64Array, so: number, cs: number): void {
-  const w = cs + 1;
-  for (let i = 0; i < w; i++) out[so + i] = 0;
-  for (let j = 0; j < cs; j++) {
-    let row = 0;
-    out[so + (j + 1) * w] = 0;
-    for (let i = 0; i < cs; i++) {
-      row += grid[go + j * cs + i]!;
-      out[so + (j + 1) * w + i + 1] = out[so + j * w + i + 1]! + row;
-    }
-  }
-}
-
-/** The sum over the coarse cells within `r` of cell `c` (a square, clipped to the map). */
-function box(sat: Float64Array, so: number, cs: number, c: number, r: number): number {
-  const ci = c % cs, cj = (c - ci) / cs, w = cs + 1;
-  const i0 = ci - r < 0 ? 0 : ci - r, j0 = cj - r < 0 ? 0 : cj - r, i1 = ci + r + 1 > cs ? cs : ci + r + 1, j1 = cj + r + 1 > cs ? cs : cj + r + 1;
-  return sat[so + j1 * w + i1]! - sat[so + j0 * w + i1]! - sat[so + j1 * w + i0]! + sat[so + j0 * w + i0]!;
+  return cellAtPoint(state.size, COARSE, f.cs, x, z);
 }
 
 /**
@@ -284,10 +260,6 @@ function woodsOf(cover: ArrayLike<number>, k: number): number {
 }
 
 /** How a kind likes ground that is `woods` woody (`woodsOf`): it shuns trees (`woods` < 0), does not care, or wants them. */
-function woodsLike(sp: Species, woods: number): number {
-  const w = sp.woods;
-  return (w >= 0 ? 1 - w : 1) + w * woods;
-}
 
 /** What a field cell offers a kind to eat from the ground layer and from the trees (no season), per its diet. */
 function foods(sp: Species, field: SimState['field'], k: number, out: number[]): void {
@@ -302,7 +274,7 @@ const two = [0, 0];
 function suit(f: Fauna, field: SimState['field'], s: number, q: number): number {
   const sp = SPECIES[s]!, k = f.land[q]!;
   foods(sp, field, k, two);
-  return (two[0]! + two[1]!) * f.ground[s * f.land.length + q]! * woodsLike(sp, woodsOf(field.cover, k));
+  return (two[0]! + two[1]!) * f.ground[s * f.land.length + q]! * woodsLike(sp.woods, woodsOf(field.cover, k));
 }
 
 /** The ground layer's and the trees' forage through the year (winter's dead grass and bare twigs feed less). */
@@ -330,7 +302,7 @@ function refreshCapacity(state: SimState, f: Fauna, step: number): void {
   for (let s = 0; s < SPECIES_COUNT; s++) {
     if (!grazes(s)) continue;
     const sp = SPECIES[s]!, fo = sp.forage, w = SCALE[s]!, aG = w * fo[GRASS]!, aH = w * fo[HEATH]!, aB = w * fo[BROADLEAF]!, aP = w * fo[PINE]!, o = s * L;
-    const wa = woodsLike(sp, 0), wb = woodsLike(sp, 1) - wa;
+    const wa = woodsLike(sp.woods, 0), wb = woodsLike(sp.woods, 1) - wa;
     for (let c = 0; c < cells; c++) {
       let g = 0, t = 0;
       for (let q = landStart[c]!, e = landStart[c + 1]!; q < e; q++) {
@@ -467,21 +439,6 @@ function index(state: SimState, f: Fauna, t: number, free: boolean): void {
 /** Each kind's age at first breeding. */
 const MATURITY = SPECIES.map((sp) => sp.maturity);
 
-/**
- * Takes the lowest free slot from the cursor on: its `species` EMPTY (and, for a group, no members counted today);
- * the cursor and the top of the slots in use move past it. Loud when none is left: a population ran away (check its
- * kind's capacity).
- */
-function takeSlot(species: ArrayLike<number>, count: Int32Array | null, at: Slots, slots: number, what: string): number {
-  for (let i = at.next; i < slots; i++) {
-    if (species[i] !== EMPTY || (count && count[i] !== 0)) continue;
-    at.next = i + 1;
-    if (i >= at.top) at.top = i + 1;
-    return i;
-  }
-  throw new Error(`fauna: all ${slots} ${what} slots are taken (a population ran away: check its kind's capacity)`);
-}
-
 /** A new group of kind `s` standing at (x, z) from time `t`. */
 function newGroup(state: SimState, f: Fauna, s: number, x: number, z: number, t: number): number {
   const G = f.m.groups, g = takeSlot(G.species, f.count, f.groupAt, state.groupSlots, 'group');
@@ -495,17 +452,6 @@ function newGroup(state: SimState, f: Fauna, s: number, x: number, z: number, t:
 }
 
 /** A new animal in group `g`. */
-function newAnimal(state: SimState, f: Fauna, s: number, g: number, sex: number, born: number, condition: number): number {
-  const m = f.m, A = m.animals, i = takeSlot(A.species, null, f.animalAt, state.animalSlots, 'animal');
-  A.species[i] = s; A.sex[i] = sex; A.cause[i] = 0; A.group[i] = g;
-  A.born[i] = born; A.diesAt[i] = Infinity; A.condition[i] = condition; A.lastBirth[i] = -1_000;
-  A.fate[i] = -Math.log(1 - streamRandom(f.life, i, Math.floor(born / DAY), 99)); A.hazard[i] = 0;
-  m.bodies.mode[i] = UNPLACED;
-  f.count[g]!++;
-  m.groups.count[g] = f.count[g]!;
-  return i;
-}
-
 // --- The day's step -------------------------------------------------------------------------------------------------
 
 /** The animals' step for day `day` (game time [day, day + 1) · DAY), at its start. */
@@ -518,7 +464,7 @@ export function faunaDay(state: SimState, day: number, stats: FaunaStats): void 
   index(state, f, t0, true);
   grids(state, f);
   feed(state, f, fy, stats);
-  lives(state, f, day, t0, y, fy, stats);
+  lives(f, day, t0, y, fy, stats);
   social(state, f, day, t0);
   arrivals(state, f, day, t0, fy, stats);
   plan(state, f, day, t0, fy, stats);
@@ -614,28 +560,21 @@ function feed(state: SimState, f: Fauna, fy: number, stats: FaunaStats): void {
 }
 
 /** Step 4: each animal's condition, its death if one is drawn today, and the young born today. */
-function lives(state: SimState, f: Fauna, day: number, t0: number, y: number, fy: number, stats: FaunaStats): void {
+function lives(f: Fauna, day: number, t0: number, y: number, fy: number, stats: FaunaStats): void {
   const m = f.m, A = m.animals, G = m.groups, life = f.life, year = Math.floor(y), N = f.animalAt.top;
-  const species = A.species, diesAt = A.diesAt, born = A.born, group = A.group, condition = A.condition, hazard = A.hazard, fate = A.fate;
+  const species = A.species, diesAt = A.diesAt, born = A.born, group = A.group;
   const fed = G.fed, settled = G.settled;
   for (let i = 0; i < N; i++) {
     const s = species[i]!;
     if (s === EMPTY || diesAt[i]! <= t0 || born[i]! >= t0) continue;
     const sp = SPECIES[s]!, g = group[i]!, age = (t0 - born[i]!) / YEAR;
-    const c = condition[i]! + (fed[g]! - condition[i]!) * CONDITION;
-    condition[i] = c;
+    const c = feedCondition(A, i, fed[g]!);
     // Deaths: mishap and illness (more in the first year), old age past 70 % of the kind's span, hunger below WELL_FED.
     const roving = sp.territory > 0 && !settled[g];
     const mishap = sp.mortality + (age < 1 ? sp.young : 0) + (roving && age >= 1 ? ROVING : 0);
-    const o = age / sp.lifespan - 0.7, old = o > 0 ? (3 * o * o) / 0.09 : 0;
-    const w = (WELL_FED - c) / WELL_FED, hunger = w > 0 ? STARVE * w * w : 0;
-    const total = mishap + old + hunger, h = hazard[i]! + total / 365;
-    hazard[i] = h;
-    if (h >= fate[i]!) {
-      const u = streamRandom(life, i, day, 0) * total;
-      diesAt[i] = t0 + streamRandom(life, i, day, 1) * DAY;
-      A.cause[i] = u < mishap ? MISHAP : u < mishap + old ? OLD_AGE : HUNGER;
-    }
+    const old = oldAge(age, sp.lifespan), hunger = hungerOf(c, WELL_FED, STARVE);
+    const u = riskDay(A, i, mishap + old + hunger, life, day, t0);
+    if (u >= 0) A.cause[i] = u < mishap ? MISHAP : u < mishap + old ? OLD_AGE : HUNGER;
     // Births: a mature female's day in her kind's season (drawn once a year), if she is fed well enough.
     if (A.sex[i] !== FEMALE || age < sp.maturity || y - A.lastBirth[i]! < sp.interval - 0.5) continue;
     if ((((fy - sp.birth + 0.025 + 1 / 365) % 1) + 1) % 1 > 0.05 + 2 / 365) continue; // not her kind's season
@@ -643,11 +582,10 @@ function lives(state: SimState, f: Fauna, day: number, t0: number, y: number, fy
     if ((((ownDay - fy) % 1) + 1) % 1 >= 1 / 365) continue;
     if (sp.breeders > 0 ? f.breeder[g] !== i || !f.hasMale[g] : f.males[s] === 0) continue;
     if (roving) continue;
-    if (streamRandom(life, i, day, 3) >= smoothstep(BREED[0], BREED[1], c)) continue;
-    const bt = t0 + streamRandom(life, i, day, 5) * DAY;
-    if (diesAt[i]! < bt) continue;
+    const bt = birthAt(A, i, c, 1, life, day, t0);
+    if (bt < 0) continue;
     const young = Math.floor(sp.litter) + (streamRandom(life, i, day, 4) < sp.litter - Math.floor(sp.litter) ? 1 : 0);
-    for (let k = 0; k < young; k++) newAnimal(state, f, s, g, streamRandom(life, i, day, 10 + k) < 0.5 ? FEMALE : MALE, bt, c);
+    for (let k = 0; k < young; k++) newLife(f.brood, s, g, streamRandom(life, i, day, 10 + k) < 0.5 ? FEMALE : MALE, bt, c);
     A.lastBirth[i] = y;
     stats.births[s]! += young;
   }
@@ -887,6 +825,67 @@ function wander(state: SimState, f: Fauna, g: number, day: number, t0: number): 
   standStill(G, g, t0, P_WANDER);
 }
 
+/**
+ * A band's hunt (people.ts): its hunters go out from (x, z) within `reach` after the kinds they hunt (`like`, per kind);
+ * whether they bring an animal down today depends on how much game is near and how good they are (`skill`, and their
+ * `hunters`, grown hands). The one singled out dies that afternoon (cause KILLED) and its group keeps clear of the place
+ * for a few days. Returns its slot, or NONE. Run after the animals' day (it reads the day's groups by cell); draws
+ * numbers 0–3 of (salted, band, day).
+ */
+export function huntedByPeople(state: SimState, x: number, z: number, reach: number, like: ArrayLike<number>, skill: number, hunters: number, salted: number, band: number, day: number, t0: number, stats: FaunaStats): number {
+  if (state.animalSlots === 0) return NONE;
+  const f = faunaOf(state), G = f.m.groups, A = f.m.animals, km2 = (Math.PI * reach * reach) / 1e6, thick = f.inReach;
+  // Whether the hunters find game today, from each kind's numbers in reach (the cells `groupsNear` looks in).
+  gameGrid(f);
+  const c = cellAt(state, f, x, z), r = Math.ceil(reach / COARSE);
+  let total = 0;
+  for (let s = 0; s < SPECIES_COUNT; s++) {
+    thick[s] = like[s]! > 0 ? box(f.gameSat, s * f.sat, f.cs, c, r) / km2 : 0;
+    total += (like[s]! * thick[s]! * thick[s]!) / (thick[s]! + PEOPLE_KIND_HALF);
+  }
+  if (total <= 0) return NONE;
+  if (streamRandom(salted, band, day, 0) >= (PEOPLE_HUNT * skill * Math.min(1, hunters / 4) * total) / (total + PEOPLE_FIND_HALF)) return NONE;
+  // Which group: by the worth of each within reach.
+  const n = groupsNear(state, f, x, z, reach);
+  let sum = 0;
+  for (let q = 0; q < n; q++) {
+    const s = G.species[f.pickG[q]!]!, v = (like[s]! * f.count[f.pickG[q]!]! * thick[s]!) / (thick[s]! + PEOPLE_KIND_HALF);
+    f.pickV[q] = v;
+    sum += v;
+  }
+  let u = streamRandom(salted, band, day, 1) * sum, q = 0;
+  for (; q < n - 1 && u >= f.pickV[q]!; q++) u -= f.pickV[q]!;
+  const g = f.pickG[q]!, a = f.start[g]!, count = f.start[g + 1]! - a;
+  if (count === 0) return NONE;
+  const r0 = Math.floor(streamRandom(salted, band, day, 2) * count);
+  for (let k = 0; k < count; k++) {
+    const i = f.members[a + ((r0 + k) % count)]!;
+    if (A.diesAt[i]! !== Infinity || A.group[i] !== g) continue;
+    A.diesAt[i] = t0 + (0.4 + 0.25 * streamRandom(salted, band, day, 3)) * DAY;
+    A.cause[i] = KILLED;
+    G.alarmAt[g] = A.diesAt[i]!; G.alarmX[g] = x; G.alarmZ[g] = z; G.hunter[g] = NONE;
+    stats.died[A.species[i]! * CAUSES.length + KILLED]!++;
+    return i;
+  }
+  return NONE;
+}
+
+/** Each kind's animals in each cell of the day's index (`index`: as `groupsNear` finds them), summed; once a day. */
+function gameGrid(f: Fauna): void {
+  if (f.gameKey === f.dayKey) return;
+  f.gameKey = f.dayKey;
+  const game = f.game, cells = f.cells, species = f.m.groups.species;
+  game.fill(0);
+  for (let c = 0; c < cells; c++) for (let q = f.cellStart[c]!; q < f.cellStart[c + 1]!; q++) { const g = f.inCell[q]!; game[species[g]! * cells + c] += f.count[g]!; }
+  for (let s = 0; s < SPECIES_COUNT; s++) buildSat(game, s * cells, f.gameSat, s * f.sat, f.cs);
+}
+
+/** The meat on animal `i` at time `t`, kg. */
+export function meatOn(state: SimState, i: number, t: number): number {
+  const sp = SPECIES[state.animals.species[i]!]!;
+  return edible(sp, (t - state.animals.born[i]!) / YEAR);
+}
+
 /** How easy prey it is: the young, the old and the thin are easier. */
 const vul = (sp: Species, age: number, c: number): number =>
   1 + (age < 1 ? 1.5 : 0) + (age > 0.75 * sp.lifespan ? 1 : 0) + (c < 0.7 ? (1.5 * (0.7 - c)) / 0.7 : 0);
@@ -1077,7 +1076,7 @@ function arrivals(state: SimState, f: Fauna, day: number, t0: number, fy: number
     const n = Math.max(2, Math.min(4, sp.group[1]));
     for (let k = 0; k < n; k++) {
       const age = sp.maturity + 3 * streamRandom(herd, -1 - s, day, 1 + k);
-      newAnimal(state, f, s, g, k % 2 === 0 ? FEMALE : MALE, t0 - age * YEAR, 0.7);
+      newLife(f.brood, s, g, k % 2 === 0 ? FEMALE : MALE, t0 - age * YEAR, 0.7);
     }
     stats.arrived[s]! += n;
   }
@@ -1114,8 +1113,7 @@ export function populate(state: SimState): void {
   refreshCapacity(state, f, 0);
   index(state, f, 0, true);
   const landKm2 = f.land.length * state.fieldCell * state.fieldCell / 1e6, weights = new Float64Array(f.cells);
-  let draw = 0;
-  const rand = (): number => streamRandom(herd, -100, draw++, 0);
+  const draws = new Draws(herd, -100);
   for (let s = 0; s < SPECIES_COUNT; s++) {
     const sp = SPECIES[s]!;
     let sum = 0;
@@ -1126,23 +1124,23 @@ export function populate(state: SimState): void {
     const target = grazes(s) ? FILL * f.total[s]! : sp.density * landKm2;
     let crowded = 0;
     for (let placed = 0; placed < target && sum > 0;) {
-      const u = rand() * sum;
+      const u = draws.next() * sum;
       let lo = 0, hi = f.cells - 1;
       while (lo < hi) { const mid = (lo + hi) >> 1; if (weights[mid]! > u) hi = mid; else lo = mid + 1; }
-      if (!spotIn(state, f, s, lo, herd, -101, draw++, 0, spot)) continue;
+      if (!spotIn(state, f, s, lo, herd, -101, draws.n++, 0, spot)) continue;
       // Territorial kinds start each on ground of its own (and fewer, if the land has no more room).
       if (sp.territory > 0 && heldAtStart(state, s, spot[0]!, spot[1]!)) { if (++crowded > 200) break; continue; }
       const g = newGroup(state, f, s, spot[0]!, spot[1]!, 0);
       f.m.groups.purpose[g] = P_STAY;
       f.m.groups.settled[g] = sp.territory > 0 ? 1 : 0;
-      const size = sp.group[1] <= 1 ? 1 : clamp(Math.round(sp.group[1] * (0.6 + 0.8 * rand())), Math.max(1, sp.group[0]), sp.group[2]);
+      const size = sp.group[1] <= 1 ? 1 : clamp(Math.round(sp.group[1] * (0.6 + 0.8 * draws.next())), Math.max(1, sp.group[0]), sp.group[2]);
       for (let k = 0; k < size; k++) {
         // The first two of a group are grown (a breeding pair in a pack); the rest of every age, the young most.
         const adult = k < 2 || sp.group[1] <= 1;
-        const age = adult ? sp.maturity + (0.5 * sp.lifespan - sp.maturity) * rand() : Math.min(0.95 * sp.lifespan, -Math.log(1 - 0.95 * rand()) * (sp.lifespan / 4));
-        const sex = size > 1 && k < 2 ? (k === 0 ? FEMALE : MALE) : rand() < 0.5 ? FEMALE : MALE;
-        const i = newAnimal(state, f, s, g, sex, -age * YEAR - rand() * DAY, 0.8);
-        if (rand() < 0.5) f.m.animals.lastBirth[i] = yearsAt(0) - 1;
+        const age = adult ? sp.maturity + (0.5 * sp.lifespan - sp.maturity) * draws.next() : Math.min(0.95 * sp.lifespan, -Math.log(1 - 0.95 * draws.next()) * (sp.lifespan / 4));
+        const sex = size > 1 && k < 2 ? (k === 0 ? FEMALE : MALE) : draws.next() < 0.5 ? FEMALE : MALE;
+        const i = newLife(f.brood, s, g, sex, -age * YEAR - draws.next() * DAY, 0.8);
+        if (draws.next() < 0.5) f.m.animals.lastBirth[i] = yearsAt(0) - 1;
       }
       if (sp.hunting && sp.diet !== OMNIVORE) f.m.groups.food[g] = sp.hunting.need * size;
       placed += size;
@@ -1157,22 +1155,10 @@ function heldAtStart(state: SimState, s: number, x: number, z: number): boolean 
   return false;
 }
 
-/**
- * Puts bodies with their groups at time `t`: each a little off its group's middle (a spot drawn for the day), on the
- * group's leg for the day. History does it for every body when it stops; the living commit for new ones (`onlyNew`).
- */
+/** The animals' bodies put with their groups at time `t`, each within its kind's spread (bodies.ts `placeWithGroups`). */
 export function placeBodies(state: SimState, t: number, onlyNew: boolean): void {
-  const f = faunaOf(state), m = f.m, A = m.animals, B = m.bodies, G = m.groups, day = Math.floor(t / DAY), seed = saltedSeed(state.seed, SALT.body);
-  for (let i = 0; i < f.animalAt.top; i++) {
-    if (A.species[i] === EMPTY || (onlyNew && B.mode[i] !== UNPLACED)) continue;
-    const g = A.group[i]!, sp = SPECIES[A.species[i]!]!;
-    const a = 2 * Math.PI * streamRandom(seed, i, day, 0), r = sp.spread * Math.sqrt(streamRandom(seed, i, day, 1));
-    const dx = r * Math.cos(a), dz = r * Math.sin(a);
-    setLeg(B, i, G.x0[g]! + dx, G.z0[g]! + dz, G.t0[g]!, G.x1[g]! + dx, G.z1[g]! + dz, G.t1[g]!);
-    if (A.diesAt[i]! <= t) { B.mode[i] = DEAD; B.due[i] = Infinity; continue; }
-    B.mode[i] = movingAt(G, g, t) ? WALKING : RESTING;
-    B.due[i] = Math.max(t, A.born[i]!) + 120 * streamRandom(seed, i, day, 2);
-  }
+  const f = faunaOf(state), A = f.m.animals;
+  placeWithGroups(f.m.bodies, { kind: A.species, born: A.born, diesAt: A.diesAt }, A.group, f.m.groups, f.animalAt.top, saltedSeed(state.seed, SALT.beast), t, onlyNew, (i) => SPECIES[A.species[i]!]!.spread);
 }
 
 /** The animals counted at time `t`: alive per kind, groups per kind, young (under a year) per kind. */
@@ -1186,7 +1172,7 @@ export function faunaCensus(state: Pick<SimState, 'animals' | 'groups' | 'animal
   const A = state.animals, G = state.groups, c: FaunaCensus = { alive: new Array<number>(SPECIES_COUNT).fill(0), groups: new Array<number>(SPECIES_COUNT).fill(0), young: new Array<number>(SPECIES_COUNT).fill(0) };
   for (let i = 0; i < state.animalSlots; i++) {
     const s = A.species[i]!;
-    if (!aliveAt(A, i, t)) continue;
+    if (!aliveAt(A.species, A, i, t)) continue;
     c.alive[s]!++;
     if (t - A.born[i]! < YEAR) c.young[s]!++;
   }
@@ -1194,7 +1180,3 @@ export function faunaCensus(state: Pick<SimState, 'animals' | 'groups' | 'animal
   return c;
 }
 
-/** Whether animal `i` is alive at `t` (born, not yet dead, in a used slot). */
-export function aliveAt(A: SimState['animals'], i: number, t: number): boolean {
-  return A.species[i] !== EMPTY && A.born[i]! <= t && A.diesAt[i]! > t;
-}

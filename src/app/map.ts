@@ -1,22 +1,23 @@
 /**
  * The plain 2D map (`?map`): the living land from straight above, painted from the fields (src/map/paint.ts, the
- * same picture the observatory draws), with the rivers, the animals, the places and the agents on top. Without agents
- * (the default here) the world has no minds: its animals live tick by tick up to 100x, and faster it runs as history,
- * years in seconds (host/sim.worker.ts), so succession, fires, the herds and the hunts can be watched.
+ * same picture the observatory draws, tilled fields and all), with the rivers, the peoples' camps and huts, the
+ * animals, the people, the places and the agents on top. Without agents (the default here) the world has no minds: its
+ * animals and people live tick by tick up to 100x, and faster it runs as history, years in seconds
+ * (host/sim.worker.ts), so succession, fires, the herds, the hunts and the villages can be watched.
  *
- * A click on an animal picks it: the panel says who it is and why its group is where it is (its plan's purpose, what
- * the place offers, how safe it is), live, until it dies or another is picked.
+ * A click on an animal or a person picks it: the panel says who it is and why its group or band is where it is (its
+ * plan, what the place offers, how safe it is), live, until it dies or another is picked.
  *
  * URL options: ?map&seed=1&agents=0&shards=4&from=Y (start Y years in: page.ts `startTime`)&speed=X (one of the speeds below, as a multiple of 1x)&layer=grazers.
- * Wheel: zoom · drag: pan · click: an animal · g: plants or grazers · space: pause · 0–7: speed.
+ * Wheel: zoom · drag: pan · click: an animal or a person · g: plants or grazers · space: pause · 0–7: speed.
  */
 import type { MapGround } from '../host/link';
 import { startWorld, type World } from '../host/web';
 import { FIELD_CELL } from '../land/site';
 import { paintMap } from '../map/paint';
 import {
-  aliveAt, BROADLEAF, CAUSES, CHASE, CONSUMED, DAY, EMPTY, faunaCensus, FEMALE, fieldCensus, FLEE_SECONDS, GAME_SECONDS_PER_REAL_SECOND, GRASS, GUILD_NAMES, GUILDS, HEATH, NONE, PINE,
-  FEED, movingAt, OMNIVORE, positionAt, PURPOSES, SPECIES, stockAt, TICK, YEAR, yearsAt, yearText, type SimState,
+  aliveAt, BROADLEAF, CAUSES, CHASE, CONSUMED, DAY, DEATHS, EMPTY, faunaCensus, FEMALE, fieldCensus, FLEE_SECONDS, GAME_SECONDS_PER_REAL_SECOND, GRASS, GUILD_NAMES, GUILDS, HEATH,
+  MODES, NONE, peopleCensus, PEOPLES, PINE, PLANS, siteStandsAt, FEED, movingAt, OMNIVORE, positionAt, PURPOSES, SPECIES, stockAt, TICK, WORKING, YEAR, yearsAt, yearText, type SimState,
 } from '../sim';
 import { FieldCopy } from './fields';
 import { $, clockText, hasOption, needIsolation, option, runText, showError, speedButtons, startTime } from './page';
@@ -57,7 +58,7 @@ export async function mapPage(): Promise<void> {
   }
 
   const canvas = $<HTMLCanvasElement>('view'), status = $('status');
-  $('help').textContent = `wheel: zoom · drag: pan · click: an animal · g: plants or grazers · space: pause · 0–${speeds.length - 1}: speed`;
+  $('help').textContent = `wheel: zoom · drag: pan · click: an animal or a person · g: plants or grazers · space: pause · 0–${speeds.length - 1}: speed`;
   status.textContent = 'Starting the world…';
   const world = await startWorld({ seed, agents, shards, map: true });
   world.failed.catch((e) => showError('The simulation stopped', e));
@@ -121,9 +122,10 @@ class MapView {
   private cx = 0;
   private cz = 0;
   private pointer: { x: number; y: number } | null = null;
-  /** The animal picked (its slot and birth, so a slot given to another is seen), or -1. */
+  /** The animal or person picked (its slot and birth, so a slot given to another is seen), or -1. */
   private picked = -1;
   private pickedBorn = 0;
+  private pickedPerson = false;
   /** The legend's counts, made again every LEGEND_MS. */
   private readonly counts: HTMLElement[] = [];
   private countedAt = -Infinity;
@@ -152,24 +154,29 @@ class MapView {
     this.legend();
   }
 
-  /** The kinds in their colours, with how many are alive (filled in by `draw`). */
+  /** The peoples and the kinds in their colours, with how many are alive (filled in by `draw`). */
   private legend(): void {
     const legend = $('legend');
     legend.replaceChildren();
-    for (const sp of SPECIES) {
+    const row = (label: string, colour: string, round: boolean): void => {
       const name = document.createElement('span'), dot = document.createElement('i'), count = document.createElement('span');
-      dot.style.background = sp.colour;
-      name.append(dot, sp.name);
+      dot.style.background = colour;
+      if (round) dot.style.borderRadius = '50%';
+      name.append(dot, label);
       legend.append(name, count);
       this.counts.push(count);
-    }
+    };
+    if (this.world.state.personSlots > 0) for (const pe of PEOPLES) row(pe.plural, pe.colour, true);
+    for (const sp of SPECIES) row(sp.name, sp.colour, false);
     $('side').hidden = false;
   }
 
-  /** Picks animal `i` for the panel (-1: none). */
-  pick(i: number): void {
+  /** Picks animal `i` (or person `i`, with `person`) for the panel (-1: none). */
+  pick(i: number, person = false): void {
+    const st = this.world.state;
     this.picked = i;
-    this.pickedBorn = i >= 0 ? this.world.state.animals.born[i]! : 0;
+    this.pickedPerson = person;
+    this.pickedBorn = i < 0 ? 0 : person ? st.persons.born[i]! : st.animals.born[i]!;
   }
 
   /** The whole map in view. */
@@ -186,7 +193,7 @@ class MapView {
     c.addEventListener('pointerup', (e) => {
       drag = null;
       c.releasePointerCapture(e.pointerId);
-      if (moved < 4) this.pick(this.animalUnder(e.offsetX, e.offsetY));
+      if (moved < 4) { const [i, person] = this.under(e.offsetX, e.offsetY); this.pick(i, person); }
     });
     c.addEventListener('pointermove', (e) => {
       this.pointer = { x: e.offsetX, y: e.offsetY };
@@ -210,17 +217,25 @@ class MapView {
     return [this.cx + (px - this.canvas.clientWidth / 2) * this.mpp, this.cz + (py - this.canvas.clientHeight / 2) * this.mpp];
   }
 
-  /** The living animal nearest the canvas point (px, py), within a few pixels, or -1. */
-  private animalUnder(px: number, py: number): number {
-    const [x, z] = this.toMap(px, py), st = this.world.state, A = st.animals, t = this.shownAt;
-    let best = -1, bd = (10 * this.mpp) ** 2;
-    for (let i = 0; i < st.animalSlots; i++) {
-      if (!aliveAt(A, i, t)) continue;
-      positionAt(st.bodies, i, t, this.pos);
+  /** The living animal or person nearest the canvas point (px, py), within a few pixels: its slot (or -1), and whether a person. */
+  private under(px: number, py: number): [number, boolean] {
+    const [x, z] = this.toMap(px, py), st = this.world.state, A = st.animals, P = st.persons, t = this.shownAt;
+    let best = -1, person = false, bd = (10 * this.mpp) ** 2;
+    const near = (i: number, isPerson: boolean): void => {
       const d = (this.pos[0]! - x) ** 2 + (this.pos[1]! - z) ** 2;
-      if (d < bd) { bd = d; best = i; }
+      if (d < bd) { bd = d; best = i; person = isPerson; }
+    };
+    for (let i = 0; i < st.animalSlots; i++) {
+      if (!aliveAt(A.species, A, i, t)) continue;
+      positionAt(st.bodies, i, t, this.pos);
+      near(i, false);
     }
-    return best;
+    for (let i = 0; i < st.clock.folkTop[0]!; i++) {
+      if (!aliveAt(P.people, P, i, t)) continue;
+      positionAt(st.folk, i, t, this.pos);
+      near(i, true);
+    }
+    return [best, person];
   }
 
   /** Paints the fields again when a plant step passed (FieldCopy) or the layer changed. */
@@ -256,7 +271,10 @@ class MapView {
     ctx.strokeStyle = RIVER; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (const r of this.rivers) { ctx.lineWidth = Math.max(r.width, 1.1 * this.mpp); ctx.stroke(r.path); }
     const st = this.world.state;
+    this.drawCamps(t);
     this.drawAnimals(t);
+    this.drawFolk(t);
+    this.panel(t);
     // Places as small squares, agents as dots, a few pixels wide however far out (places only matter to minds: a
     // world without them shows its land bare).
     const ps = Math.max(4 * this.mpp, 12), as = Math.max(2.2 * this.mpp, 3);
@@ -300,7 +318,7 @@ class MapView {
     this.world.link.readConsistent(() => {
       for (let s = 0; s < paths.length; s++) paths[s] = new Path2D();
       for (let i = 0; i < st.animalSlots; i++) {
-        if (!aliveAt(A, i, t)) continue;
+        if (!aliveAt(A.species, A, i, t)) continue;
         const s = A.species[i]!;
         positionAt(st.bodies, i, t, this.pos);
         const size = unit * DOT[s]!, x = this.pos[0]!, z = this.pos[1]!;
@@ -315,7 +333,7 @@ class MapView {
       ctx.fill(paths[s]!);
       if (sp.hunting && sp.diet !== OMNIVORE) ctx.stroke(paths[s]!);
     });
-    const i = this.picked;
+    const i = this.pickedPerson ? -1 : this.picked;
     if (i >= 0 && A.species[i] !== EMPTY && A.born[i] === this.pickedBorn) {
       const g = A.group[i]!, G = st.groups, at = Math.min(t, A.diesAt[i]!);
       positionAt(st.bodies, i, at, this.pos);
@@ -336,13 +354,71 @@ class MapView {
       ctx.strokeStyle = '#ffffff';
       ctx.beginPath(); ctx.arc(x, z, 7 * this.mpp, 0, 2 * Math.PI); ctx.stroke();
     }
-    const now = performance.now();
+  }
+
+  /**
+   * The peoples' sites: a camp as a small ring, huts as a filled square (bigger with more of them), a village outlined
+   * in white; in the people's colour.
+   */
+  private drawCamps(t: number): void {
+    const ctx = this.ctx, st = this.world.state, S = st.sites, unit = Math.max(2.2 * this.mpp, 3);
+    ctx.lineWidth = Math.max(0.8 * this.mpp, 1);
+    this.world.link.readConsistent(() => {
+      for (let s = 0; s < st.siteSlots; s++) {
+        if (!siteStandsAt(S, s, t)) continue;
+        const p = S.people[s]!, x = S.x[s]!, z = S.z[s]!, huts = S.huts[s]!, colour = PEOPLES[p]!.colour;
+        if (huts === 0) {
+          if (S.bands[s] === 0) continue;
+          ctx.strokeStyle = colour;
+          ctx.beginPath(); ctx.arc(x, z, 1.6 * unit, 0, 2 * Math.PI); ctx.stroke();
+          continue;
+        }
+        const size = unit * (1.6 + Math.sqrt(huts));
+        ctx.fillStyle = S.bands[s] === 0 ? `${colour}80` : colour;
+        ctx.fillRect(x - size / 2, z - size / 2, size, size);
+        ctx.strokeStyle = S.village[s] === 1 ? '#ffffff' : EDGE;
+        ctx.strokeRect(x - size / 2, z - size / 2, size, size);
+      }
+    });
+  }
+
+  /** A round dot per living person in its people's colour, outlined; the picked one ringed with a line to its band's camp. */
+  private drawFolk(t: number): void {
+    const ctx = this.ctx, st = this.world.state, P = st.persons, unit = Math.max(2.2 * this.mpp, 3), size = 1.3 * unit;
+    if (st.personSlots === 0) return;
+    const paths = PEOPLES.map(() => new Path2D());
+    this.world.link.readConsistent(() => {
+      for (let i = 0; i < st.clock.folkTop[0]!; i++) {
+        if (!aliveAt(P.people, P, i, t)) continue;
+        positionAt(st.folk, i, t, this.pos);
+        const x = this.pos[0]!, z = this.pos[1]!, path = paths[P.people[i]!]!;
+        path.moveTo(x + size / 2, z); path.arc(x, z, size / 2, 0, 2 * Math.PI);
+      }
+    });
+    ctx.lineWidth = 0.6 * this.mpp;
+    ctx.strokeStyle = EDGE;
+    PEOPLES.forEach((pe, p) => { ctx.fillStyle = pe.colour; ctx.fill(paths[p]!); ctx.stroke(paths[p]!); });
+    const i = this.pickedPerson ? this.picked : -1;
+    if (i < 0 || P.people[i] === EMPTY || P.born[i] !== this.pickedBorn || P.diesAt[i]! <= t) return;
+    const g = P.band[i]!, B = st.bands;
+    positionAt(st.folk, i, t, this.pos);
+    ctx.lineWidth = 1.5 * this.mpp;
+    ctx.strokeStyle = '#ffffff';
+    ctx.setLineDash([4 * this.mpp, 3 * this.mpp]);
+    ctx.beginPath(); ctx.moveTo(this.pos[0]!, this.pos[1]!); ctx.lineTo(B.x1[g]!, B.z1[g]!); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(this.pos[0]!, this.pos[1]!, 7 * this.mpp, 0, 2 * Math.PI); ctx.stroke();
+  }
+
+  /** The side panel: the legend's counts, and the one picked. */
+  private panel(t: number): void {
+    const st = this.world.state, now = performance.now();
     if (now - this.countedAt > LEGEND_MS) {
       this.countedAt = now;
-      const census = faunaCensus(st, t);
-      census.alive.forEach((n, s) => { this.counts[s]!.textContent = n.toLocaleString('en'); });
+      const folk = st.personSlots > 0 ? peopleCensus(st, t).alive : [], animals = faunaCensus(st, t).alive;
+      [...folk, ...animals].forEach((n, k) => { this.counts[k]!.textContent = n.toLocaleString('en'); });
     }
-    const text = i < 0 ? '' : animalText(st, i, this.pickedBorn, t);
+    const i = this.picked, text = i < 0 ? '' : this.pickedPerson ? personText(st, i, this.pickedBorn, t) : animalText(st, i, this.pickedBorn, t);
     const panel = $('inspect');
     if (panel.textContent !== text) panel.textContent = text;
   }
@@ -373,8 +449,9 @@ class MapView {
     if (site.lake[k]) return `${at} · a lake`;
     if (!f.land[k]) return `${at} · the sea`;
     const cover = (g: number): string => `${GUILD_NAMES[g]} ${Math.round(100 * f.cover[k * GUILDS + g]!)}%`;
-    const burnt = yearsAt(this.copy.t) - f.burnt[k]!;
-    return `${at} · ${[GRASS, HEATH, BROADLEAF, PINE].map(cover).join(' · ')}\n` +
+    const burnt = yearsAt(this.copy.t) - f.burnt[k]!, farm = f.farm[k]!, S = this.world.state.sites;
+    const tilled = f.tilled[k]! > 0 && farm !== NONE ? `\n${Math.round(100 * f.tilled[k]!)}% tilled: a field of ${S.people[farm] === EMPTY ? 'a camp gone' : `the ${PEOPLES[S.people[farm]!]!.plural}' ${S.village[farm] ? 'village' : 'camp'}`}` : '';
+    return `${at} · ${[GRASS, HEATH, BROADLEAF, PINE].map(cover).join(' · ')}${tilled}\n` +
       `${f.grazers[k]!.toFixed(1)} grazers · grazing ${f.pressure[k]!.toFixed(2)} t/ha a year · wet ${f.wet[k]!.toFixed(2)} · soil ${site.soil[k]!.toFixed(2)}` +
       (burnt >= 0 && burnt < 30 ? ` · burnt ${burnt < 1 ? 'this year' : `${Math.floor(burnt)} years ago`}` : '');
   }
@@ -409,6 +486,31 @@ function animalText(st: SimState, i: number, born: number, t: number): string {
   if (G.hunter[g]! !== NONE && t >= G.alarmAt[g]! && t < G.alarmAt[g]! + CHASE) {
     const hs = SPECIES[G.species[G.hunter[g]!]!];
     lines.push(`Attacked${hs ? ` by ${hs.name}` : ''}: running.`);
+  }
+  return lines.join('\n');
+}
+
+/** What the panel says of person `i` (born at `born`) at game time `t`: who they are, and why their band is where it is. */
+function personText(st: SimState, i: number, born: number, t: number): string {
+  const P = st.persons, B = st.bands, S = st.sites, p = P.people[i]!;
+  if (p === EMPTY || P.born[i] !== born) return 'The one picked is gone.\nClick another.';
+  const pe = PEOPLES[p]!, g = P.band[i]!, age = (Math.min(t, P.diesAt[i]!) - P.born[i]!) / YEAR, grown = age >= pe.maturity;
+  const who = grown ? (P.sex[i] === FEMALE ? 'woman' : 'man') : P.sex[i] === FEMALE ? 'girl' : 'boy';
+  const lines = [`${pe.name[0]!.toUpperCase()}${pe.name.slice(1)}, ${who}, ${ageText(age)} · condition ${pct(P.condition[i]!)}`];
+  if (P.diesAt[i]! <= t) {
+    lines.push(`Died ${clockText(P.diesAt[i]!)}: ${DEATHS[P.cause[i]!]}.`);
+    return lines.join('\n');
+  }
+  const mode = st.folk.mode[i]!;
+  lines.push(`Now: ${movingAt(st.folk, i, t) ? 'walking' : mode === WORKING ? (grown ? 'at work' : 'playing') : MODES[mode] ?? ''}`);
+  const n = B.count[g]!, s = B.site[g]!, moving = movingAt(B, g, t);
+  lines.push(`Its band: ${n} ${pe.plural} · ${PLANS[B.purpose[g]!]}`);
+  lines.push(`Why: food in reach ${pct(B.whyFood[g]!)} of its need · the best elsewhere scores ${B.whyElse[g]!.toFixed(2)} · ${B.whyMoved[g]! < 50 ? 'it stays today' : `${km(B.whyMoved[g]!)} today${moving ? ', on its way' : t < B.t0[g]! ? `, setting off ${clockText(B.t0[g]!)}` : ''}`}`);
+  lines.push(`Fed today ${pct(B.fed[g]!)} (gathered ${B.gathered[g]!.toFixed(0)}, hunted and trapped ${B.hunted[g]!.toFixed(0)} rations) · in store ${(B.store[g]! / Math.max(1, n)).toFixed(0)} days a head`);
+  if (B.game[g] !== EMPTY && SPECIES[B.game[g]!]) lines.push(`Its hunters killed a ${SPECIES[B.game[g]!]!.name} today.`);
+  if (s >= 0 && S.people[s] !== EMPTY) {
+    const huts = S.huts[s]!, kind = S.village[s] ? 'A village' : huts > 0 ? 'A settlement' : 'A camp';
+    lines.push(`${kind}: ${huts} ${pe.hut}${huts === 1 ? '' : 's'} · ${S.dwellers[s]} living there · ${S.fields[s]} hectares in fields · lived in ${pct(S.occupied[s]!)} of the year`);
   }
   return lines.join('\n');
 }

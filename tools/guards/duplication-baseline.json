@@ -22,5 +22,21 @@
   {
     "key": "idiom: [.meta .url] in world/host/land.ts + world/host/node.ts + world/host/web.ts",
     "reason": "`new Worker(new URL('./x.ts', import.meta.url))`: Vite (and Node's worker_threads) find a worker's module only from the literal at the call, so each host that starts a kind of worker writes it."
+  },
+  {
+    "key": "idiom: [.sort .subarray] in world/sim/commit.ts + world/sim/mind/reflect.ts + world/sim/people.ts",
+    "reason": "Sorting the used prefix of a scratch index array in place (`order.subarray(0, n).sort(...)`): the language's idiom, each with its own key (the commit's order of intents, a mind's memories by score, the people's day's bands in a drawn order). Nothing to share but the two calls."
+  },
+  {
+    "key": "idiom: [.x1 .z1] in world/app/map.ts + world/sim/fauna.ts + world/sim/people.ts",
+    "reason": "Reading where a leg ends (state.ts leg columns `x1`, `z1`: where a group or band is at the end of its day's walk): two column reads, no logic between them. The seam for a place at a time is `positionAt`."
+  },
+  {
+    "key": "same name: world/sim/beasts.ts#think + world/sim/folk.ts#think",
+    "reason": "The two implementations of BodyThinker's abstract `think` (sim/bodies.ts), an animal's body and a person's. What they share (a death, an unborn body, going with the group, the day's spot, the map's edge) lives in the base class."
+  },
+  {
+    "key": "same name: world/sim/fauna.ts#lives + world/sim/people.ts#lives",
+    "reason": "Each system's day of its lives (the animals', the people's). The shared mechanics are life.ts seams (`feedCondition`, `oldAge`, `hungerOf`, `riskDay`, `birthAt`, `newLife`); what is left is each one's own causes of death and rules for young."
   }
 ]

@@ -1,17 +1,19 @@
 /**
  * The observatory: many worlds without a window, run for decades of history, charted and mapped. M2's plants and
- * small grazers (src/sim/plants.ts), M3's animals (src/sim/fauna.ts); settlements and the rest join it as they arrive
- * (docs/DESIGN.md).
+ * small grazers (src/sim/plants.ts), M3's animals (src/sim/fauna.ts), M4's peoples (src/sim/people.ts); the rest joins
+ * it as it arrives (docs/DESIGN.md).
  *
  *   npm run observe                                  seeds 1–6, 50 years, out/observatory/report.html
  *   npm run observe -- --seeds 1-3 --years 100 --maps 0,50,100
- *   npm run observe -- --check                       M2's and M3's gates: the fields and the animals stay stable (docs/CHECKS.md)
- *   npm run observe -- --no-animals --years 100      the fields alone (M2's century, without the animals' cost)
+ *   npm run observe -- --check                       M2's, M3's and M4's gates: the fields and the animals stay stable,
+ *                                                    the peoples live on and villages form (docs/CHECKS.md)
+ *   npm run observe -- --no-people                   the fields and the animals alone (M3's world)
+ *   npm run observe -- --no-animals --years 100      the fields alone (M2's century; no people either: they hunt)
  *
  * Each seed runs in a process of its own (as many at once as there are cores): its world is made, then history runs
- * without minds (`passTime`), and every year at the height of summer the fields and the animals are counted
- * (`fieldCensus`, `faunaCensus`). The maps are the plain 2D map (src/map/paint.ts). The report is one HTML page with
- * the charts, the maps and the gates' table.
+ * without minds (`passTime`), and every year at the height of summer the fields, the animals and the peoples are
+ * counted (`fieldCensus`, `faunaCensus`, `peopleCensus`). The maps are the plain 2D map (src/map/paint.ts). The report
+ * is one HTML page with the charts, the maps and the gates' table.
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -24,6 +26,8 @@ import { paintMap } from '../../src/map/paint';
 import { emptyStats, passTime } from '../../src/sim/commit';
 import { CAUSES, faunaCensus, HUNTED } from '../../src/sim/fauna';
 import { genesis } from '../../src/sim/genesis';
+import { DEATHS, peopleCensus } from '../../src/sim/people';
+import { PEOPLES } from '../../src/sim/peoples';
 import { fieldCensus, GUILD_NAMES } from '../../src/sim/plants';
 import { SPECIES } from '../../src/sim/species';
 import { YEAR, YEAR_START } from '../../src/sim/time';
@@ -42,10 +46,11 @@ const { values } = parseArgs({
     scale: { type: 'string', default: '2' },
     check: { type: 'boolean', default: false },
     'no-animals': { type: 'boolean', default: false },
+    'no-people': { type: 'boolean', default: false },
     jobs: { type: 'string', default: String(availableParallelism()) },
   },
 });
-const years = Number(values.years), scale = Number(values.scale), jobs = Number(values.jobs), animals = !values['no-animals'];
+const years = Number(values.years), scale = Number(values.scale), jobs = Number(values.jobs), animals = !values['no-animals'], people = animals && !values['no-people'];
 if (!Number.isInteger(years) || years < 2) throw new Error(`--years must be a whole number >= 2, got ${values.years}`);
 if (!Number.isInteger(jobs) || jobs < 1) throw new Error(`--jobs must be a whole number >= 1, got ${values.jobs}`);
 const maps = (values.maps ?? [0, Math.round(years / 4), Math.round(years / 2), years].join(',')).split(',').map(Number);
@@ -83,6 +88,14 @@ interface SeedRun {
   died: number[][];
   kills: number[];
   arrived: number[];
+  /** The peoples (empty without them): person slots, and per year (0 = the first summer) per people the living, bands,
+   *  villages, huts and hectares tilled; over the run per people its births and deaths by cause (`DEATHS`), and the
+   *  animals it killed, per kind. */
+  personSlots: number;
+  folk: { alive: number[]; bands: number[]; villages: number[]; huts: number[]; fields: number[] }[];
+  folkBirths: number[];
+  folkDied: number[][];
+  folkKills: number[];
 }
 
 async function main(): Promise<void> {
@@ -117,7 +130,7 @@ function parseSeeds(spec: string): number[] {
 
 function child(seed: number): Promise<void> {
   return new Promise((ok, fail) => {
-    const args = ['--import', 'tsx', 'tools/observatory/observe.ts', '--seed', String(seed), '--years', String(years), '--maps', maps.join(','), '--out', out, '--scale', String(scale), ...(animals ? [] : ['--no-animals'])];
+    const args = ['--import', 'tsx', 'tools/observatory/observe.ts', '--seed', String(seed), '--years', String(years), '--maps', maps.join(','), '--out', out, '--scale', String(scale), ...(animals ? [] : ['--no-animals']), ...(people ? [] : ['--no-people'])];
     const p = spawn(process.execPath, args, { stdio: ['ignore', 'inherit', 'inherit'] });
     p.on('error', fail);
     p.on('exit', (code) => (code === 0 ? ok() : fail(new Error(`observatory: seed ${seed} failed (exit ${code})`))));
@@ -127,12 +140,13 @@ function child(seed: number): Promise<void> {
 async function runSeed(seed: number): Promise<void> {
   mkdirSync(out, { recursive: true });
   const t0 = performance.now();
-  const state = genesis({ seed, agents: 0, animals });
+  const state = genesis({ seed, agents: 0, animals, people });
   const t1 = performance.now();
   const w = worldLand(seed), rivers = riversOf(w), stats = emptyStats();
   const run: SeedRun = {
     seed, years, genesisS: (t1 - t0) / 1000, historyS: 0, land: 0, mass: [], main: [], bare: [], grazers: [], grazersPeak: [], pressure: [], fires: [], burnt: [], gaps: [], sameCover: 0, sound: true, maps: [],
     slots: state.animalSlots, alive: [], births: [], died: [], kills: [], arrived: [],
+    personSlots: state.personSlots, folk: [], folkBirths: [], folkDied: [], folkKills: [],
   };
   let middle: Int8Array | null = null, last = { fires: 0, burnt: 0, gaps: 0 };
   for (let y = 0; y <= years; y++) {
@@ -151,6 +165,10 @@ async function runSeed(seed: number): Promise<void> {
     last = { fires: stats.fires, burnt: stats.burnt, gaps: stats.gaps };
     if (!sound(state)) run.sound = false;
     if (animals) run.alive.push(faunaCensus(state, state.t).alive);
+    if (people) {
+      const pc = peopleCensus(state, state.t);
+      run.folk.push({ alive: pc.alive, bands: pc.bands, villages: pc.villages, huts: pc.huts, fields: pc.fields.map((f) => Math.round(f)) });
+    }
     if (y === Math.round(years / 2)) middle = c.mainOf;
     if (y === years && middle) {
       let same = 0, land = 0;
@@ -169,6 +187,11 @@ async function runSeed(seed: number): Promise<void> {
     const F = stats.fauna;
     run.births = F.births; run.kills = F.kills; run.arrived = F.arrived;
     run.died = SPECIES.map((_, s) => CAUSES.map((_, c) => F.died[s * CAUSES.length + c]!));
+  }
+  if (people) {
+    const P = stats.people;
+    run.folkBirths = P.births; run.folkKills = P.kills;
+    run.folkDied = PEOPLES.map((_, p) => DEATHS.map((_, c) => P.died[p * DEATHS.length + c]!));
   }
   writeFileSync(join(out, `seed-${seed}.json`), JSON.stringify(run));
   console.log(`seed ${seed}: made in ${run.genesisS.toFixed(1)} s, ${years} years in ${run.historyS.toFixed(1)} s`);
@@ -212,6 +235,7 @@ function judge(r: SeedRun): Verdict {
   rows.push(['grazers live on', `${gm.toFixed(2)} a hectare on average, ${(glo * 100).toFixed(0)}–${(ghi * 100).toFixed(0)} % of it`, gm >= GRAZERS_MIN && glo >= GRAZERS_BOUND[0] && ghi <= GRAZERS_BOUND[1]]);
   rows.push(['the pattern holds', `${(r.sameCover * 100).toFixed(1)} % of the land keeps its main cover from year ${Math.round(r.years / 2)} to ${r.years}`, r.sameCover >= SAME]);
   if (r.alive.length) rows.push(...judgeAnimals(r));
+  if (r.folk.length) rows.push(...judgePeople(r));
   const ok = rows.every((x) => x[2]);
   const lines = [`seed ${r.seed} ${ok ? 'stable' : 'UNSTABLE'} (${(r.land / 100).toFixed(0)} km² of land)`, ...rows.map(([a, b, pass]) => `  ${pass ? 'ok  ' : 'FAIL'} ${a}: ${b}`)];
   return { seed: r.seed, ok, lines, rows };
@@ -259,6 +283,31 @@ function judgeAnimals(r: SeedRun): [string, string, boolean][] {
   return rows;
 }
 
+/**
+ * M4's gate, "villages form from needs alone, on many seeds" (docs/DESIGN.md), made measurable (docs/CHECKS.md):
+ *  - every people lives on: alive in every summer;
+ *  - villages form: none at the start (the peoples begin as bands of foragers), at least `VILLAGES` on average over the
+ *    last ten summers, and some by year `VILLAGES_BY`;
+ *  - the peoples hold: all of them together within half and three times their number at the start, every summer;
+ *  - room: the living never fill half of the person slots.
+ */
+const VILLAGES = 3, VILLAGES_BY = 15, FOLK_BOUND = [0.5, 3] as const, FOLK_ROOM = 0.5;
+
+function judgePeople(r: SeedRun): [string, string, boolean][] {
+  const rows: [string, string, boolean][] = [], total = (a: number[]): number => a.reduce((x, v) => x + v, 0);
+  const lowest = PEOPLES.map((_, p) => Math.min(...r.folk.map((f) => f.alive[p]!)));
+  const weakest = lowest.indexOf(Math.min(...lowest));
+  rows.push(['every people lives on', `all ${PEOPLES.length} peoples alive every summer (the fewest: ${lowest[weakest]} ${PEOPLES[weakest]!.plural})`, lowest[weakest]! > 0]);
+  const villages = r.folk.map((f) => total(f.villages)), late = villages.slice(-10), lateMean = total(late) / late.length;
+  const first = villages.findIndex((v) => v > 0);
+  rows.push(['villages form from needs alone', `${villages[0]} at the start, the first in year ${first < 0 ? '—' : first}, ${lateMean.toFixed(1)} on average over the last ${late.length} summers`, villages[0] === 0 && first >= 0 && first <= VILLAGES_BY && lateMean >= VILLAGES]);
+  const alive = r.folk.map((f) => total(f.alive)), lo = Math.min(...alive) / alive[0]!, hi = Math.max(...alive) / alive[0]!;
+  rows.push(['the peoples hold', `${alive[0]} at the start, ${(lo * 100).toFixed(0)}–${(hi * 100).toFixed(0)} % of it over the run, ${alive[alive.length - 1]} at the end`, lo >= FOLK_BOUND[0] && hi <= FOLK_BOUND[1]]);
+  const peak = Math.max(...alive);
+  rows.push(['room for the people', `at most ${peak} people in ${r.personSlots} slots (${((peak / r.personSlots) * 100).toFixed(0)} %)`, peak < FOLK_ROOM * r.personSlots]);
+  return rows;
+}
+
 const kt = (t: number): string => (t >= 1e6 ? `${(t / 1e6).toFixed(2)} Mt` : `${(t / 1e3).toFixed(0)} kt`);
 
 // --- The report -----------------------------------------------------------------------------------------------------
@@ -285,6 +334,22 @@ function animalCharts(r: SeedRun): string {
   return `<div class="charts">${chart('Plant-eaters, alive each summer', kinds((s) => !SPECIES[s]!.flies && !SPECIES[s]!.hunting), n)}${chart('Hunters and bears', kinds((s) => !SPECIES[s]!.flies && !!SPECIES[s]!.hunting), n)}${chart('Birds', kinds((s) => SPECIES[s]!.flies), n)}</div>`;
 }
 
+/** The peoples over the years: each people's living, the villages and huts, the fields; and a table of their lives. */
+function peopleCharts(r: SeedRun): string {
+  const per = (pick: (f: SeedRun['folk'][number]) => number[]): { name: string; colour: string; values: number[] }[] =>
+    PEOPLES.map((pe, p) => ({ name: pe.plural, colour: pe.colour, values: r.folk.map((f) => pick(f)[p]!) }));
+  const n = (v: number): string => v.toFixed(0), sum = (a: number[]): number => a.reduce((x, v) => x + v, 0);
+  const built = chart('Villages, and huts / 10', [
+    { name: 'villages', colour: '#b5523b', values: r.folk.map((f) => sum(f.villages)) },
+    { name: 'huts / 10', colour: '#8a7a5a', values: r.folk.map((f) => sum(f.huts) / 10) },
+    { name: 'bands', colour: '#5a7a9a', values: r.folk.map((f) => sum(f.bands)) },
+  ], n);
+  const head = `<tr><th>people</th><th>at the start</th><th>at the end</th><th>born</th>${DEATHS.slice(1).map((d) => `<th>${d}</th>`).join('')}<th>animals killed</th></tr>`;
+  const kills = sum(r.folkKills);
+  const rows = PEOPLES.map((pe, p) => `<tr><td>${pe.plural}</td><td class="n">${r.folk[0]!.alive[p]}</td><td class="n">${r.folk[r.folk.length - 1]!.alive[p]}</td><td class="n">${r.folkBirths[p]}</td>${DEATHS.slice(1).map((_, c) => `<td class="n">${r.folkDied[p]![c + 1]}</td>`).join('')}<td class="n">${p === 0 ? kills : ''}</td></tr>`).join('');
+  return `<div class="charts">${chart('Peoples, alive each summer', per((f) => f.alive), n)}${built}${chart('Fields, hectares tilled', per((f) => f.fields), n)}</div><div class="scroll"><table>${head}${rows}</table></div>`;
+}
+
 /** Per kind: its numbers from year SETTLE, and over the run its births, deaths by cause, kills and arrivals. */
 function animalTable(r: SeedRun): string {
   const series = settled(r), causes = CAUSES.slice(1);
@@ -304,11 +369,12 @@ function report(runs: SeedRun[], verdicts: Verdict[]): string {
     const area = chart('Main cover, km²', [...GUILD_NAMES.map((name, g) => ({ name, colour: COLOURS[g]!, values: r.main.map((m) => m[g]! / 100) })), { name: 'bare', colour: '#a39278', values: r.bare.map((b) => b / 100) }], (v) => v.toFixed(0));
     const grazers = chart('Small grazers (hares, rabbits) a hectare, and fires: km² burnt', [{ name: 'grazers', colour: '#c2452a', values: r.grazers.map((g) => g / r.land) }, { name: 'burnt km²/10', colour: '#555', values: r.burnt.map((b) => b / 1000) }], (v) => v.toFixed(2));
     const beasts = r.alive.length ? animalCharts(r) + animalTable(r) : '';
+    const folk = r.folk.length ? peopleCharts(r) : '';
     const table = `<table>${v.rows.map(([a, b, ok]) => `<tr class="${ok ? 'ok' : 'bad'}"><td>${ok ? '✓' : '✗'}</td><td>${a}</td><td>${b}</td></tr>`).join('')}</table>`;
     const imgs = r.maps.map((m) => `<figure class="map"><img src="${m.file}" alt="seed ${r.seed}, year ${m.year}"><figcaption>year ${m.year}</figcaption></figure>`).join('');
     return `<section><h2>Seed ${r.seed} <span class="${v.ok ? 'ok' : 'bad'}">${v.ok ? 'stable' : 'unstable'}</span></h2>
 <p>${(r.land / 100).toFixed(0)} km² of land · made in ${r.genesisS.toFixed(1)} s · ${r.years} years in ${r.historyS.toFixed(1)} s · ${r.fires.reduce((a, b) => a + b, 0)} fires, ${(r.burnt.reduce((a, b) => a + b, 0) / 100).toFixed(0)} km² burnt in all</p>
-<div class="maps">${imgs}</div><div class="charts">${mass}${area}${grazers}</div>${beasts}${table}</section>`;
+<div class="maps">${imgs}</div><div class="charts">${mass}${area}${grazers}</div>${beasts}${folk}${table}</section>`;
   }).join('\n');
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Observatory</title><style>
 :root{--bg:#f6f4ef;--fg:#222;--muted:#666;--line:#ddd}
@@ -319,8 +385,8 @@ h1{font-size:22px}h2{font-size:18px;margin-top:32px}span.ok{color:#3c8a3c}span.b
 .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px}svg text{font-size:11px;fill:var(--muted)}svg .grid{stroke:var(--line)}
 table{border-collapse:collapse;margin-top:8px}td,th{padding:2px 8px;border-bottom:1px solid var(--line)}th{text-align:left;font-weight:600}
 td.n{text-align:right;font-variant-numeric:tabular-nums}.scroll{overflow-x:auto}
-</style></head><body><h1>Observatory: ${runs.length} worlds, ${years} years of plants${animals ? ' and animals' : ' and small grazers'}</h1>
-<p>Each world is made from its seed and runs ${years} years of history without minds; the fields${animals ? ' and the animals are' : ' are'} counted every summer. The gate (docs/CHECKS.md): ${verdicts.every((v) => v.ok) ? 'passed on every seed' : `failed on seeds ${verdicts.filter((v) => !v.ok).map((v) => v.seed).join(', ')}`}.</p>
+</style></head><body><h1>Observatory: ${runs.length} worlds, ${years} years of plants${animals ? ' and animals' : ' and small grazers'}${people ? ' and peoples' : ''}</h1>
+<p>Each world is made from its seed and runs ${years} years of history without minds; the fields${animals ? ', the animals' : ''}${people ? ' and the peoples' : ''} are counted every summer. The gate (docs/CHECKS.md): ${verdicts.every((v) => v.ok) ? 'passed on every seed' : `failed on seeds ${verdicts.filter((v) => !v.ok).map((v) => v.seed).join(', ')}`}.</p>
 ${sections}</body></html>`;
 }
 

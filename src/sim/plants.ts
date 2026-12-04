@@ -26,7 +26,7 @@
 import { clamp, smoothstep } from '@futuremagic/core';
 import type { Site } from '../land/site';
 import { saltedSeed, SALT, streamRandom } from './random';
-import { FIELD, GUILDS, mutable, type SimState } from './state';
+import { FIELD, GUILDS, mutable, NONE, type SimState } from './state';
 import type { Columns } from './table';
 import { DAY, YEAR_START } from './time';
 
@@ -259,7 +259,7 @@ export function growFields(state: SimState, step: number, y0: number, dt: number
   const fMid = y0 + dt / 2 - Math.floor(y0 + dt / 2);
   const lag = 1 - Math.exp(-dt / PRESSURE_LAG), move = 1 - Math.exp(-MOVE * dt), regrow = Math.exp(-REGROW * grow);
 
-  const eaten = f.eaten, pressure = f.pressure, grazers = f.grazers, wet = f.wet, land = f.land;
+  const eaten = f.eaten, pressure = f.pressure, grazers = f.grazers, wet = f.wet, land = f.land, tilled = f.tilled;
   const green = 0.4 + 0.6 * greenAt(fMid), grassForage = GUILD[GRASS]!.mass * 0.8 * green, heathForage = GUILD[HEATH]!.mass * 0.08 * green;
   // The small grazers eat (what they eat is gone until it grows back), breed and die.
   for (let c = 0; c < cells.length; c++) {
@@ -293,13 +293,13 @@ export function growFields(state: SimState, step: number, y0: number, dt: number
   for (let g = 0; g < GUILDS; g++) rate[g] = GUILD[g]!.growth * grow * vigour;
   // (Out of the growing season nothing grows or seeds, and the grazed forage does not grow back.)
   for (let c = 0; c < (grow > 0 ? cells.length : 0); c++) {
-    const k = cells[c]!, b = k * GUILDS, P = pressure[k]!;
+    const k = cells[c]!, b = k * GUILDS, P = pressure[k]!, wild = 1 - tilled[k]!;
     for (let g = 0; g < GUILDS; g++) X[g] = old[b + g]!;
     const trees = expm(-SEEDLINGS * P);
     seedling[BROADLEAF] = trees; seedling[PINE] = trees;
     let seeded = false;
     for (let g = 0; g < GUILDS; g++) {
-      const x = X[g]!, Kg = room[b + g]!, K = Kg > MIN_ROOM ? Kg : MIN_ROOM, row = COMPETE[g]!;
+      const x = X[g]!, Kg = room[b + g]! * wild, K = Kg > MIN_ROOM ? Kg : MIN_ROOM, row = COMPETE[g]!;
       // No room and none of it here (trees over the treeline, anything on bare rock): nothing to grow.
       if (Kg <= 0 && x < 1e-9) { cover[b + g] = 0; continue; }
       const keff = Kg - (row[0]! * X[0]! + row[1]! * X[1]! + row[2]! * X[2]! + row[3]! * X[3]! - x);
@@ -484,10 +484,14 @@ export function plantFields(state: SimState, site: Site): void {
   const f = mutable(state).field, N = site.n * site.n, k4 = new Float32Array(GUILDS);
   for (let k = 0; k < N; k++) {
     f.burnt[k] = -1_000;
+    f.farm[k] = NONE;
     if (!site.land[k]) continue;
     f.land[k] = 1;
     f.wet[k] = site.moisture[k]!;
     f.height[k] = site.elevation[k]!;
+    f.water[k] = site.water[k]!;
+    f.shore[k] = site.coast[k]!;
+    f.rock[k] = 1 - site.soil[k]!;
     capacity(site, k, k4);
     for (let g = 0; g < GUILDS; g++) { f.room[k * GUILDS + g] = k4[g]!; f.cover[k * GUILDS + g] = 0.25 * k4[g]!; }
     f.grazers[k] = 1;

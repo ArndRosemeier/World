@@ -42,9 +42,10 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
 
 | Seam | Where | Notes |
 | --- | --- | --- |
-| state tables (agents, places, clock, minds, dragons, field, animals, bodies, groups) | `src/sim/state.ts` `AGENT` … `ANIMAL`, `BODY`, `GROUP`, `SimState` | columns in one buffer per table (`src/sim/table.ts`); `SharedState` is what a thread is sent |
-| the one mutator | `src/sim/commit.ts` `commit` | `mutable()` only here, in the world systems it runs (`src/sim/events.ts`, `plants.ts`, `fauna.ts`), in genesis and in state.ts (rules.json) |
-| a world's day | `src/sim/commit.ts` `worldDay` | at every day's start, in the living commit and in history alike: the plant step that ends there, then the animals' day (`faunaDay`) |
+| state tables (agents, places, clock, minds, dragons, field, animals, bodies, groups, persons, folk, bands, sites, tracts) | `src/sim/state.ts` `AGENT` … `ANIMAL`, `BODY`, `GROUP`, `PERSON`, `BAND`, `SITE`, `TRACT`, `SimState` | columns in one buffer per table (`src/sim/table.ts`); `SharedState` is what a thread is sent; the people's bodies (`folk`) are a second `BODY` table |
+| copying a world | `src/sim/state.ts` `copyState` | every buffer copied; the caches are made again from the copy (the copy tests of fauna and people) |
+| the one mutator | `src/sim/commit.ts` `commit` | `mutable()` only here, in the world systems it runs (`src/sim/events.ts`, `plants.ts`, `fauna.ts`, `people.ts`), in genesis and in state.ts (rules.json) |
+| a world's day | `src/sim/commit.ts` `worldDay` | at every day's start, in the living commit and in history alike: the plant step that ends there, the animals' day (`faunaDay`), then the people's (`peopleDay`); the living commit then places the newborn's bodies |
 | a mind's own row | `src/sim/state.ts` `ownMind` | its thinker writes it in the think phase, the commit in the commit; nobody writes another agent's row |
 | when an agent next thinks | `src/sim/state.ts` `rewake` | `wake` = earliest of `due`, `nextSocial`, `nextPlan`, `nextReflect`; whoever changes one calls it |
 | memories, relations, inbox | `src/sim/mind/memory.ts` | `remember` (a ring of 192), `befriend` (150, the weakest replaced), `deliver` / `drainInbox` (8) |
@@ -64,19 +65,27 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
 | the ground's cells | `src/land/site.ts` `buildSite` (`WorldLand.site`) | a hectare a cell (`FIELD_CELL`, 240×240): elevation, temperature, moisture, soil, exposure, land, lake, distance to the coast; about 0.75 s a seed |
 | the living fields | `src/sim/plants.ts` `growFields`, state.ts `FIELD` | four guilds' cover and room per cell, wetness, last burn, small grazers, what they ate and their pressure; a step every `PLANT_STEP` (5 game days), run by the commit at the tick it ends on; fires, gaps; hashed with the rest |
 | the fields a world opens on | `src/sim/plants.ts` `plantFields` (genesis) | 160 years of growth in 2-year steps, then 30 commit steps; cached per `Site` (a second genesis of the seed copies them) |
-| history without minds | `src/sim/commit.ts` `passTime` | day to day (`worldDay`), then the bodies put with their groups (`placeBodies`); the same fields and animals as ticking (test/plants.test.ts, test/fauna.test.ts); refuses a world with agents or dragons |
+| history without minds | `src/sim/commit.ts` `passTime` | day to day (`worldDay`), then the bodies put with their groups and bands (`placeBodies`, `placeFolk`); the same fields, animals and people as ticking (test/plants.test.ts, fauna.test.ts, people.test.ts); refuses a world with agents or dragons |
 | the animals' kinds | `src/sim/species.ts` `SPECIES` | one row a kind (diet, forage by guild, habitat, groups, breeding, hunting, territory, the library's model ids by name); `OVERLAP` (who eats whose food), `PREY` |
 | the animals' lives | `src/sim/fauna.ts` `faunaDay` | one step a game day: who lives, the day's grids, feeding, lives (condition, deaths by a risk drawn at birth, births), splits and joins, arrivals over the neck, each group's plan, grazing; its caches (`Fauna`) are made again from the state (a copy goes on like the original: test/fauna.test.ts) |
 | a world's first animals | `src/sim/fauna.ts` `populate` (genesis) | herbivores at half their summer capacity, hunters at their density, territorial kinds apart, ages spread; slots by land area (`slotsFor`) |
 | the animals in the living world | `src/sim/beasts.ts` `Beasts` (in `Thinker.shard`) | each body when due: reflex (the chase, the flight, the kill), choice (keep with its group, graze, rest at its kind's hours); never changes a life, so history may skip it |
-| the bodies after history | `src/sim/fauna.ts` `placeBodies` | each body a spot off its group's middle for the day, on the group's leg |
-| counting the animals | `src/sim/fauna.ts` `faunaCensus`, `aliveAt` | alive, groups and young per kind at a time; `aliveAt` is the one test of an animal alive at `t` |
+| a body's thinker | `src/sim/bodies.ts` `BodyThinker` (`Beasts`, `Folk`) | the loop over the due bodies; a dead or empty slot lies still, an unborn one waits; `follow` (with the group or band on the move), `rnd` (a thought's numbers), `daily` and `dailySpot` (the day's place by the group), `clampToMap`; the body modes (`WALKING` …) |
+| the bodies after history | `src/sim/bodies.ts` `placeWithGroups` (via `placeBodies`, `placeFolk`) | each body at its day's spot by its group or band, on the group's leg; the dead lie still; with `onlyNew`, the newborn alone (the living commit) |
+| counting the animals | `src/sim/fauna.ts` `faunaCensus`; `src/sim/life.ts` `aliveAt` | alive, groups and young per kind at a time; `aliveAt` is the one test of a life (animal or person) at `t` |
+| a life's mechanics | `src/sim/life.ts` | shared by the animals and the people: `newLife` (a slot, a fate drawn at birth, the body unplaced, the group counted; through each system's `Brood`), `feedCondition`, `oldAge`, `hungerOf`, `riskDay` (a death when the risk run passes the fate), `birthAt`, `takeSlot`; their grids: `cellsByCoarse`, `cellAtPoint`, `buildSat` / `box`, `woodsLike`; `Draws` (genesis's numbers) |
+| the peoples | `src/sim/peoples.ts` `PEOPLES`, `FOOD`, `STANDING` | one row a people (lives, pace of children, foods, game, tilling, huts, the land it likes, its Actors race by name); the wild foods by guild and season; how each faction stands towards each (the first factions are the peoples) |
+| the people's lives | `src/sim/people.ts` `peopleDay` | one step a game day after the animals': who lives, the tracts' wild food (1 km, by season), each band feeds (gathering, a hunt taken off the animals: fauna.ts `huntedByPeople`, the kinds thick in reach counted from a daily grid; trapping, the harvest, a store under a roof), lives (condition, deaths, children), splits and joins, each band's camp (`planCamp`: its sites and new ground within 12 km, food for its mouths, water, land, roof, fields, safety), sites (huts, fields, villages); its cache (`Kin`) is made again from the state |
+| a world's first people | `src/sim/people.ts` `settlePeoples` (genesis) | each people's bands on land it likes, by fresh water, apart from folk it fears; ages spread |
+| the people in the living world | `src/sim/folk.ts` `Folk` (in `Thinker.shard`, up to `clock.folkTop`) | each body when due: with its band on the move, out foraging twice a day if grown, back at camp, asleep at night; never changes a life |
+| a site, a village | `src/sim/people.ts` `siteStandsAt`, `peopleCensus` | camps, huts, fields and villages per people at a time; the map's rings and squares, the view's huts |
+| fields under crops | state.ts `FIELD` `tilled`, `farm`; people.ts `SOW`, `HARVEST` | the share of a hectare tilled and whose site it is; sown in spring, reaped at harvest, back to the wild when untended; the map blends the ground towards the crop's colour |
 | counting the fields | `src/sim/plants.ts` `fieldCensus`, `mainCover` | tonnes and hectares per guild, bare land, grazers, pressure |
 | the fields' colours | `src/map/paint.ts` `paintMap` (2D), `paintFieldTextures` (3D) | one palette by season; the 3D ground reads `FIELD_TEXTURES` (`src/app/materials.ts`) |
 | the views' copy of the fields | `src/app/fields.ts` `FieldCopy`, `FieldTint` | a copy taken between two commits when a plant step passed; `FieldTint` repaints the 3D ground's textures |
 | the ground's woods | `src/app/materials.ts` `TERRAIN` | where a vertex is soil (`TileMesh.plants`), the fields' ground layer and @futuremagic/vegetation `woodsFromAfar` crowns by the canopy's cover |
-| the 2D map | `src/app/map.ts` `mapPage` (`?map`) | the painted fields, rivers, animals (a legend; a click picks one and the panel says why), places, agents; pan, zoom, `g` for the grazers; speeds to a year a second without minds |
-| the observatory | `tools/observatory/observe.ts` (`npm run observe`) | a process per seed, a census of fields and animals each summer, maps, M2's and M3's gates (`--check`, docs/CHECKS.md), `out/observatory/report.html` |
+| the 2D map | `src/app/map.ts` `mapPage` (`?map`) | the painted fields and crops, rivers, animals and people (a legend; a click picks one and the panel says why: a band's plan and its food), camps and villages, places, agents; pan, zoom, `g` for the grazers; speeds to a year a second without minds |
+| the observatory | `tools/observatory/observe.ts` (`npm run observe`) | a process per seed, a census of fields, animals and people each summer, maps, M2's, M3's and M4's gates (`--check`, docs/CHECKS.md), `out/observatory/report.html` |
 | where an agent, a body or a group is | `src/sim/state.ts` `positionAt`, `movingAt` | a leg (x0, z0, t0) → (x1, z1, t1) in closed form; `setLeg` is the one writing of a leg |
 | needs | `src/sim/needs.ts` `needLevel` | closed form from `needAt` and `needRate`; place kind = need index |
 | room at a place | `src/sim/state.ts` `hasRoom`, `stockAt` | capacity, and for consumed kinds the stock in closed form |
@@ -86,12 +95,12 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
 | randomness | `src/sim/random.ts` | `agentRandom(seed, agent, thinks, n)`; `thinks` counts the agent's applied intents |
 | intents | `src/sim/intents.ts` `Intents` | per shard; slot 0 = count; rows [agent, kind, a, b, time] |
 | shared buffers | `src/sim/table.ts` `newBuffer` | shared for threads, plain for one-thread runs |
-| the state hash | `src/sim/hash.ts` `stateHash`, `lifeHash` | FNV over every word of every table; `lifeHash` the fields, animals and groups alone (what living and history runs must agree on) |
+| the state hash | `src/sim/hash.ts` `stateHash`, `lifeHash` | FNV over every word of every table (`STATE_TABLES`); `lifeHash` the lives alone (`LIFE_TABLES`: fields, animals, groups, persons, bands, sites, tracts): what living and history runs must agree on |
 | threads | `src/host/node.ts` `nodePool`, `src/host/web.ts` `webPool` | Node workers run the TS source through tsx; Web Workers are bundled by Vite (nested in the simulation worker) |
 | the simulation worker | `src/host/sim.worker.ts`, started by `startWorld` (`src/host/web.ts`) | makes the world, thinks shard 0, commits, runs up to the view's target and sleeps; a world without minds lives tick by tick when slow and near, else runs as history day by day (`runWithoutMinds`) |
 | view ↔ simulation | `src/host/link.ts` `Link` | shared block: the target time and the view's rate (`LIVING_UP_TO`: 100x), the stats, a sequence counter (odd while a commit writes) for `readConsistent` |
 | the eye | `src/app/camera.ts` `EagleCamera` | zoom to the cursor from 4 m to 60 km (about 55 km across), pan by grabbing the ground (a ray marched over the drawn ground), turn and tilt; keeps above the ground |
-| what is drawn | `src/app/view.ts` `WorldView` | agents, places and animals (a block of the kind's size and colour, turned along its leg; birds up while they fly) as instanced markers, sized by `markerScale` to stay a few pixels wide (shrinking above 8 km, `farShrink`, so the land shows from far); dragons as a dart with a ring for their reach; agents running from one in red |
+| what is drawn | `src/app/view.ts` `WorldView` | agents, places, animals (a block of the kind's size and colour, turned along its leg; birds up while they fly), people (a post of their height and their people's colour, children smaller) and huts (each people's shape, round their site) as instanced markers, sized by `markerScale` to stay a few pixels wide (shrinking above 8 km, `farShrink`, so the land shows from far); dragons as a dart with a ring for their reach; agents running from one in red |
 | materials | `src/app/materials.ts` `KINDS` | every material is a Stage kind (warmed before the first frame) |
 | the page's error surface | `src/app/page.ts` `showError` | a panel over the view; uncaught errors and rejections land there |
 | time | `src/sim/time.ts` | `TICK` = 5 game s; 1x = 60 game s per real s |
@@ -105,10 +114,16 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
   the agent's time. Rules that both read (`hasRoom`) must be one function.
 - **Commit order is not id order.** Tests that expect "agent 3 wins" must check either agent.
 - The browser's main thread may not `Atomics.wait`: the `ThreadPool` caller must be a worker there.
-- **Nothing of the animals may live only in a cache.** `Fauna` (fauna.ts) is rebuilt from the state whenever a state
-  has none (a copy, a worker's own `SimState`), so anything it carries from one day to the next must be made again
-  from the state alone: capacities from the plant step's cover (not from what was eaten since), the day's grids each
-  day, a group's first plan on the day it forms. test/fauna.test.ts copies the world through a year and checks it.
+- **Nothing of the animals or the people may live only in a cache.** `Fauna` (fauna.ts) and `Kin` (people.ts) are
+  rebuilt from the state whenever a state has none (a copy, a worker's own `SimState`), so anything they carry from
+  one day to the next must be made again from the state alone: capacities and yields from the plant step's cover (not
+  from what was eaten since), the day's grids each day, a group's first plan on the day it forms. test/fauna.test.ts
+  and test/people.test.ts copy the world through a year and check it.
+- **Bands that plan on one picture pile onto one place.** Every band scoring the same tracts against the same mouths
+  goes to the same best one; the mouths are counted again after every band that moves (people.ts `planCamp`).
+- **A band's plan must not cost a scan of the map each day.** The tracts within 12 km are glanced at from numbers made
+  once a day (`near`, `crowd`), only the best five weighed in full, and a fed band thinks again every three days:
+  about 1 ms a day for the people.
 - **A per-tick scan must read one number per agent.** Scanning `due` and three layer clocks for 10,000 agents every
   tick cost 3 s per game day on one thread (profiled 2026-12-03); one `wake` column halved the think phase. Closures
   in the timing path cost another 0.4 s of GC.
@@ -148,8 +163,9 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
 - **Deliberation still happens inside one tick.** A granted plan or reflection runs on its agent's shard in the next
   tick, so a tick waits for its slowest lump (a 1 ms plan, a 10 ms reflection at full budgets) while the other
   threads idle. With the testbed's `--burn 1`, 4 threads are only 1.2–1.6x faster than one (2,000 and 10,000 agents).
-  Today's real thoughts are 30x under budget, so it does not bite yet. The fix, before minds get heavy (M4): slow
-  layers as jobs that take game time, as the design says. The commit grants a job with a snapshot of what it reads;
+  Today's real thoughts are 30x under budget, so it does not bite yet. M4's people think slowly in the day's step (a
+  band's plan, its people's lives), not in the ticks, so they did not need it (ledger row 28); it comes before full
+  minds for heroes (v2). The fix: slow layers as jobs that take game time, as the design says. The commit grants a job with a snapshot of what it reads;
   any idle thread runs it across the following ticks into a staging row; the commit applies the result at a fixed
   later tick. Same world on any thread count.
 - The commit runs on one thread (~10–15 % of a tick at 10,000 agents with 4 shards).

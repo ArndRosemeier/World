@@ -9,6 +9,7 @@
  * overrides it all: the agent runs.
  */
 import { Beasts } from './beasts';
+import { Folk } from './folk';
 import { BEGIN, DELIBERATE, FINISH, GO, Intents, ROAM, WAIT } from './intents';
 import { Planner } from './mind/plan';
 import { Reflector } from './mind/reflect';
@@ -48,6 +49,9 @@ export interface ShardRange {
   readonly hi: number;
   readonly alo: number;
   readonly ahi: number;
+  /** Person slots (folk.ts). */
+  readonly flo: number;
+  readonly fhi: number;
 }
 
 export interface ThinkOptions {
@@ -75,6 +79,7 @@ export class Thinker {
   private readonly socializer: Socializer;
   private readonly reflector: Reflector;
   private readonly beasts: Beasts;
+  private readonly folk: Folk;
   /** Calls and milliseconds per layer (LAYER_STATS numbers; shared with the pool when on a thread). */
   readonly stats: Float64Array;
   private readonly burn: readonly number[];
@@ -84,6 +89,7 @@ export class Thinker {
     this.socializer = new Socializer(state);
     this.reflector = new Reflector(state);
     this.beasts = new Beasts(state);
+    this.folk = new Folk(state);
     this.stats = stats ?? new Float64Array(LAYER_STATS);
     if (this.stats.length < LAYER_STATS) throw new Error(`Thinker: stats need ${LAYER_STATS} slots`);
     this.burn = opts.burnUs ?? [];
@@ -91,12 +97,13 @@ export class Thinker {
 
   /**
    * Think for a shard: agents [lo, hi) whose layers are due before the end of the tick that starts at the state's
-   * clock, then animals [alo, ahi) that are due (beasts.ts).
+   * clock, then animals [alo, ahi) and people [flo, fhi) that are due (beasts.ts, folk.ts).
    */
   shard(r: ShardRange, out: Intents): void {
     out.clear();
     this.agents(r.lo, r.hi, out);
     this.beasts.shard(r.alo, r.ahi, out);
+    this.folk.shard(r.flo, r.fhi, out);
   }
 
   private agents(lo: number, hi: number, out: Intents): void {

@@ -11,6 +11,7 @@
 import { clamp, smoothstep } from '@futuremagic/core';
 import type { River } from '@futuremagic/land';
 import type { Site } from '../land/site';
+import { HARVEST, SOW } from '../sim/people';
 import { BROADLEAF, GRASS, greenAt, HEATH, PINE } from '../sim/plants';
 import { FIELD, GUILDS } from '../sim/state';
 import type { Frozen } from '../sim/table';
@@ -45,6 +46,7 @@ const HEATH_LEAF = hex(0x564c36), HEATH_BLOOM = hex(0x7d5276);
 const BROAD_SUMMER = hex(0x3d6a2a), BROAD_AUTUMN = hex(0x9a7a32), BROAD_WINTER = hex(0x6a5f4e);
 const PINE_GREEN = hex(0x284733);
 const BURNT = hex(0x3a302b);
+const PLOUGHED = hex(0x6b5639), CROP_GREEN = hex(0x8fae3e), CROP_GOLD = hex(0xd4b658), STUBBLE = hex(0xb9a274);
 const SEA_SHALLOW = hex(0x6ea7c4), SEA_DEEP = hex(0x1c4a70), LAKE = hex(0x4f87ad), RIVER = hex(0x4a83ab);
 const GRAZERS = hex(0xd8462a);
 
@@ -87,6 +89,18 @@ function cellColours(field: Frozen<typeof FIELD>, site: Site, k: number, s: Seas
   if (layer > 0) for (let q = 0; q < 3; q++) ground[q] = ground[q]! * bare + ((s.grass[q]! * xg + s.heath[q]! * xh) / layer) * w;
   if (canopy > 0) for (let q = 0; q < 3; q++) crown[q] = (s.broad[q]! * xb + PINE_GREEN[q]! * xp) / (xb + xp);
   else for (let q = 0; q < 3; q++) crown[q] = PINE_GREEN[q]!;
+  const tilled = field.tilled[k]!;
+  if (tilled > 0) {
+    // Tilled ground: ploughed in winter, sprouting after the sowing, gold by the harvest, stubble after.
+    const fy = s.year - Math.floor(s.year), crop = [0, 0, 0];
+    if (fy >= SOW[0] && fy < HARVEST) {
+      const u = (fy - SOW[0]) / (HARVEST - SOW[0]);
+      mix(CROP_GREEN, CROP_GOLD, smoothstep(0.55, 1, u), crop);
+      mix(PLOUGHED, crop as unknown as Rgb, smoothstep(0, 0.25, u), crop);
+    } else if (fy >= HARVEST) mix(STUBBLE, PLOUGHED, smoothstep(HARVEST, 1, fy), crop);
+    else for (let q = 0; q < 3; q++) crop[q] = PLOUGHED[q]!;
+    for (let q = 0; q < 3; q++) ground[q] = ground[q]! + (crop[q]! - ground[q]!) * tilled;
+  }
   const since = s.year - field.burnt[k]!;
   if (since >= 0 && since < 3) {
     const t = (1 - since / 3) * 0.8;

@@ -5,7 +5,7 @@
  *
  * Reads other agents only through their public columns (position, `known`); writes only its own mind.
  */
-import { BAND } from '../genesis';
+import { TEST_BAND } from '../genesis';
 import { Intents, NEEDS_SLOT, TELL } from '../intents';
 import { NEEDS } from '../needs';
 import { agentRandom } from '../random';
@@ -23,7 +23,7 @@ const SOCIAL_SALT = 0x736f6369;
 
 export class Socializer {
   private readonly pos = new Float64Array(2);
-  private readonly met = new Int32Array(BAND + FRIENDS);
+  private readonly met = new Int32Array(TEST_BAND + FRIENDS);
   private agent = 0;
   private tau = 0;
   private x = 0;
@@ -39,7 +39,7 @@ export class Socializer {
 
     // Whom to look for: the band, then the strongest friends outside it.
     let metN = 0;
-    const band0 = a.band[i]! * BAND, band1 = Math.min(s.agentCount, band0 + BAND);
+    const band0 = a.band[i]! * TEST_BAND, band1 = Math.min(s.agentCount, band0 + TEST_BAND);
     for (let c = band0; c < band1; c++) if (c !== i && this.meets(c)) this.met[metN++] = c;
     const base = i * RELATIONS, n = m.relCount[i]!;
     for (let f = 0, taken = 0; f < n && taken < FRIENDS; f++) {

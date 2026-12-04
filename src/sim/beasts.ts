@@ -11,12 +11,13 @@
  * Nothing here changes an animal's life: births, deaths and the group's way are the day's step's, so a history run
  * that skips the bodies reaches the same animals.
  */
+import { BodyThinker, clampToMap, dailySpot, GRAZING, RESTING } from './bodies';
 import { DASH, Intents, PAUSE, STROLL } from './intents';
-import { inDen, DEAD, GRAZING, RESTING } from './fauna';
-import { agentRandom, SALT, saltedSeed } from './random';
+import { inDen } from './fauna';
+import { SALT } from './random';
 import { CREPUSCULAR, NOCTURNAL, SPECIES, type Species } from './species';
-import { EMPTY, movingAt, NONE, positionAt, type SimState } from './state';
-import { DAY, HOUR, TICK, yearsAt } from './time';
+import { movingAt, NONE, positionAt, type SimState } from './state';
+import { DAY, HOUR, yearsAt } from './time';
 
 /** How long the hunters chase, and the hunted run, game seconds. */
 export const CHASE = 90;
@@ -38,34 +39,18 @@ function untilActive(sp: Species, h: number): number {
   return 24;
 }
 
-export class Beasts {
+export class Beasts extends BodyThinker {
   private readonly pos = new Float64Array(2);
   private readonly mid = new Float64Array(2);
   private readonly tgt = new Float64Array(2);
-  private readonly seed: number;
+  private readonly spot = new Float64Array(2);
 
-  constructor(readonly state: SimState) {
-    this.seed = saltedSeed(state.seed, SALT.beast);
+  constructor(state: SimState) {
+    super(state, SALT.beast, 'animals');
   }
 
-  /** Think for animal slots [lo, hi) due before the end of the tick that starts at the state's clock. */
-  shard(lo: number, hi: number, out: Intents): void {
-    const s = this.state, B = s.bodies, t = s.t, end = t + TICK;
-    for (let i = lo; i < hi; i++) {
-      const d = B.due[i]!;
-      if (d >= end) continue;
-      this.one(i, d > t ? d : t, out);
-    }
-  }
-
-  private rnd(i: number, n: number): number {
-    return agentRandom(this.seed, i, this.state.bodies.thinks[i]!, n);
-  }
-
-  private one(i: number, tau: number, out: Intents): void {
-    const s = this.state, A = s.animals, B = s.bodies, G = s.groups, id = s.agentCount + i;
-    if (A.species[i] === EMPTY || tau >= A.diesAt[i]!) { out.push(id, PAUSE, Infinity, DEAD, tau); return; }
-    if (tau < A.born[i]!) { out.push(id, PAUSE, A.born[i]! - tau, RESTING, tau); return; }
+  protected think(i: number, id: number, tau: number, out: Intents): void {
+    const s = this.state, A = s.animals, B = s.bodies, G = s.groups;
     const sp = SPECIES[A.species[i]!]!, g = A.group[i]!, pos = this.pos, mid = this.mid, tgt = this.tgt;
     positionAt(B, i, tau, pos);
     positionAt(G, g, tau, mid);
@@ -95,20 +80,19 @@ export class Beasts {
       const c = Math.cos(jit), sn = Math.sin(jit);
       [ax, az] = [(ax * c - az * sn) / len, (ax * sn + az * c) / len];
       const run = sp.run * (alarm + CHASE - tau) * (0.7 + 0.3 * this.rnd(i, 3));
-      out.push(id, DASH, this.clampX(pos[0]! + ax * run), this.clampX(pos[1]! + az * run), tau);
+      out.push(id, DASH, clampToMap(s, pos[0]! + ax * run), clampToMap(s, pos[1]! + az * run), tau);
       return;
     }
 
     // Choice: keep with the group; graze or rest.
     const day = Math.floor(tau / DAY), hour = (tau - day * DAY) / HOUR;
     const fy = yearsAt(tau) % 1;
-    const spot = this.placeInGroup(i, day, sp.spread);
+    const spot = dailySpot(this.seed, i, day, sp.spread, this.spot);
     const moving = movingAt(G, g, tau);
     const away = Math.hypot(pos[0]! - mid[0]!, pos[1]! - mid[1]!);
     if (moving) {
-      // With the group: towards where its middle will be in five minutes (a bird flies with its flock).
-      positionAt(G, g, Math.min(G.t1[g]!, tau + 300), tgt);
-      out.push(id, sp.flies || away > 400 ? DASH : STROLL, tgt[0]! + spot[0]!, tgt[1]! + spot[1]!, tau);
+      // With the group (a bird flies with its flock).
+      this.follow(G, g, tau, spot, sp.flies || away > 400, id, out);
       return;
     }
     if (away > Math.max(4 * sp.spread, 200)) {
@@ -127,16 +111,5 @@ export class Beasts {
     }
     const sleep = Math.max(10 * 60, Math.min(untilActive(sp, hour) * HOUR, (30 + 60 * this.rnd(i, 7)) * 60));
     out.push(id, PAUSE, sleep, RESTING, tau);
-  }
-
-  /** Its place in the group for the day: an offset from the middle, within the kind's spread. */
-  private placeInGroup(i: number, day: number, spread: number): [number, number] {
-    const a = 2 * Math.PI * agentRandom(this.seed, i, -1 - day, 0), r = spread * Math.sqrt(agentRandom(this.seed, i, -1 - day, 1));
-    return [r * Math.cos(a), r * Math.sin(a)];
-  }
-
-  private clampX(v: number): number {
-    const h = this.state.size / 2 - 1;
-    return v < -h ? -h : v > h ? h : v;
   }
 }

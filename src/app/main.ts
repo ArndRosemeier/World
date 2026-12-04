@@ -1,9 +1,10 @@
 /**
  * The page: starts the simulation worker, draws the world from shared memory, and steers time.
  *
- * URL options: ?seed=1&agents=10000&shards=4&speed=1 (speed: 0, 1, 10, 100, 1000)&eye=x,z,distance[,heading,tilt]
+ * URL options: ?seed=1&agents=0&shards=4&speed=1 (speed: 0, 1, 10, 100, 1000)&eye=x,z,distance[,heading,tilt]
  * &storm=H (the testbed's dragon storm, H game hours in)&from=Y (start Y years in, page.ts `startTime`). ?map shows the
- * plain 2D map instead (map.ts).
+ * plain 2D map instead (map.ts). The world opens with its peoples, animals and fields and no testbed agents (since M4);
+ * ?agents=10000 brings the M0–M1 testbed's minds back.
  */
 import { createRenderer, Stage } from '@futuremagic/stage';
 import { Color, DirectionalLight, HemisphereLight, Scene } from 'three/webgpu';
@@ -22,7 +23,7 @@ const SPEEDS = [0, 1, 10, 100, 1000] as const;
 
 async function main(): Promise<void> {
   needIsolation();
-  const seed = option('seed', 1), agents = option('agents', 10_000);
+  const seed = option('seed', 1), agents = option('agents', 0);
   const shards = option('shards', Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)));
   let speedIndex = Math.max(0, SPEEDS.indexOf(option('speed', 1) as (typeof SPEEDS)[number]));
   const storm = hasOption('storm') ? option('storm', 0) : undefined;
@@ -108,7 +109,7 @@ async function main(): Promise<void> {
     const st = world.link.stats, tiles = ground.counts;
     $('hud').textContent =
       `${yearText(shown)} · ${clockText(shown)}  ·  ${speed === 0 ? 'paused' : `${speed}x`}${speed > 0 && actual < speed * 0.9 ? ` (running at ${actual.toFixed(actual < 10 ? 1 : 0)}x: the simulation is behind)` : ''}\n` +
-      `${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places · ${view.animalsShown.toLocaleString('en')} animals · ${shards} shards · ${fps.toFixed(0)} fps\n` +
+      `${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places · ${view.animalsShown.toLocaleString('en')} animals · ${view.folkShown.toLocaleString('en')} people · ${view.hutsShown.toLocaleString('en')} huts · ${shards} shards · ${fps.toFixed(0)} fps\n` +
       runText(st) +
       `${torn ? ` · ${torn} torn reads` : ''}\n` +
       `eye at ${eye.height < 1000 ? `${eye.height.toFixed(0)} m` : `${(eye.height / 1000).toFixed(1)} km`}` +

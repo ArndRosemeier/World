@@ -7,7 +7,7 @@
  * lakes; the slopes, hollows and ridges come from the grid of heights itself, so the whole map takes under a second.
  */
 import { clamp, smoothstep } from '@futuremagic/core';
-import { SHORE, type River } from '@futuremagic/land';
+import { chamfer, SHORE, type River } from '@futuremagic/land';
 import type { WorldLand } from './world';
 
 /** Side of a plant field's cell, metres: a hectare. */
@@ -43,7 +43,12 @@ export interface Site {
   readonly lake: Uint8Array;
   /** Metres to the sea (0 in it), along the grid. */
   readonly coast: Float32Array;
+  /** Metres to fresh water (a river's edge, a lake), along the grid, up to `FAR_WATER` (Infinity beyond). */
+  readonly water: Float32Array;
 }
+
+/** How far `Site.water` is measured, metres. */
+export const FAR_WATER = 5_000;
 
 /** The cell of a point, or -1 outside the map. */
 export function siteCell(s: Site, x: number, z: number): number {
@@ -94,7 +99,9 @@ export function buildSite(w: WorldLand): Site {
     return (sum[j1 * (n + 1) + i1]! - sum[j0 * (n + 1) + i1]! - sum[j1 * (n + 1) + i0]! + sum[j0 * (n + 1) + i0]!) / ((i1 - i0) * (j1 - j0));
   };
 
-  const coast = seaDistance(elevation, n, cell);
+  const coast = new Float32Array(N);
+  for (let k = 0; k < N; k++) coast[k] = elevation[k]! <= 0 ? 0 : Infinity;
+  spread(coast, n, cell, Infinity);
   const river = riverDistance(riversOf(w), n, cell, size, RIVER_REACH);
   const moisture = new Float32Array(N), soil = new Float32Array(N), exposure = new Float32Array(N), lake = new Uint8Array(N);
   const hydro = w.land.hydro;
@@ -128,7 +135,11 @@ export function buildSite(w: WorldLand): Site {
       exposure[k] = Math.max(0.85 * (1 - smoothstep(0, 600, coast[k]!)), 0.6 * smoothstep(20, 120, rel), 0.6 * smoothstep(300, 1_000, e));
     }
   }
-  return { n, cell, size, elevation, temperature, moisture, soil, exposure, land, lake, coast };
+  // Fresh water: from the rivers' banks (their own distance, under RIVER_REACH) and the lakes, along the grid.
+  const water = new Float32Array(N);
+  for (let k = 0; k < N; k++) water[k] = lake[k] ? 0 : river[k]! <= RIVER_REACH ? Math.max(0, river[k]!) : Infinity;
+  spread(water, n, cell, FAR_WATER);
+  return { n, cell, size, elevation, temperature, moisture, soil, exposure, land, lake, coast, water };
 }
 
 /** How far from a river its banks are wetter (m). */
@@ -156,26 +167,13 @@ function riverDistance(rivers: readonly River[], n: number, cell: number, size: 
   return d;
 }
 
-/** Metres from each cell to the nearest cell at or under the sea (height <= 0), by a two-pass chamfer over the grid. */
-function seaDistance(elevation: Float32Array, n: number, cell: number): Float32Array {
-  const d = new Float32Array(n * n);
-  for (let k = 0; k < n * n; k++) d[k] = elevation[k]! <= 0 ? 0 : Infinity;
-  const D = cell, DD = cell * Math.SQRT2;
-  const relax = (k: number, i: number, j: number, di: number, dj: number, c: number): void => {
-    const ii = i + di, jj = j + dj;
-    if (ii < 0 || jj < 0 || ii >= n || jj >= n) return;
-    const v = d[jj * n + ii]! + c;
-    if (v < d[k]!) d[k] = v;
-  };
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const k = j * n + i;
-    relax(k, i, j, -1, 0, D); relax(k, i, j, 0, -1, D); relax(k, i, j, -1, -1, DD); relax(k, i, j, 1, -1, DD);
-  }
-  for (let j = n - 1; j >= 0; j--) for (let i = n - 1; i >= 0; i--) {
-    const k = j * n + i;
-    relax(k, i, j, 1, 0, D); relax(k, i, j, 0, 1, D); relax(k, i, j, 1, 1, DD); relax(k, i, j, -1, 1, DD);
-  }
-  return d;
+/**
+ * Distances along the grid, in place: `d` holds each cell's own distance to what is measured (Infinity where it is
+ * not near); the land's two-pass chamfer (@futuremagic/land) carries the nearest to every cell. Past `far`, Infinity.
+ */
+function spread(d: Float32Array, n: number, cell: number, far: number): void {
+  chamfer(d, n, n, cell, cell * Math.SQRT2);
+  if (far < Infinity) for (let k = 0; k < n * n; k++) if (d[k]! > far) d[k] = Infinity;
 }
 
 /** The rivers over the map (the land's traced rivers, as polylines with their half widths), for maps. */

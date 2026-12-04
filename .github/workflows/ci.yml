@@ -28,10 +28,15 @@ jobs:
       - name: The cognition testbed (10,000 agents, two days, a dragon storm, budgets checked)
         run: node tools/guards/budget.mjs 60 120 -- npm run testbed
 
+  # One seed a job: a seed's 50 years take 75–90 s on 4 cores, four at once in one job would crowd the budget.
   observatory:
-    name: The observatory
+    name: The observatory (seed ${{ matrix.seed }})
     runs-on: ubuntu-latest
     timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,8 +46,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Fifty years of the fields and the animals on four seeds (M2's and M3's gates)
-        run: node tools/guards/budget.mjs 100 120 -- npm run observe -- --seeds 1-4 --years 50 --check
+      - name: Fifty years of the fields, the animals and the people (M2's, M3's and M4's gates)
+        run: node tools/guards/budget.mjs 100 120 -- npm run observe -- --seeds ${{ matrix.seed }} --years 50 --check
 
   build:
     name: Build
