@@ -1,11 +1,13 @@
 /**
- * What the eye sees of the simulation in M0: the map, a marker per place and one per agent, read straight from the
- * shared state each frame at the display time (agents' legs are in closed form, so any time can be drawn).
+ * What the eye sees of the simulation: a marker per place and one per agent, standing on the ground (terrain.ts), read
+ * straight from the shared state each frame at the display time (agents' legs are in closed form, so any time can be
+ * drawn).
  */
-import { Color, ConeGeometry, CylinderGeometry, InstancedBufferAttribute, InstancedMesh, Mesh, PlaneGeometry, RingGeometry } from 'three/webgpu';
+import { Color, ConeGeometry, CylinderGeometry, InstancedBufferAttribute, InstancedMesh, Mesh, RingGeometry } from 'three/webgpu';
 import type { Link } from '../host/link';
 import { ACT, CONSUMED, dragonAt, FLEE_SECONDS, NEEDS, positionAt, stockAt, TRAVEL, WANDER, type SimState } from '../sim';
-import { GROUND, MAP_HALF, MARKER } from './materials';
+import type { Ground } from './camera';
+import { MARKER } from './materials';
 
 // Colours picked by eye, in sRGB (three's Color(hex) converts them to linear).
 const AGENT_IDLE = new Color('#e4ddcc');
@@ -19,7 +21,7 @@ const PLACE_EMPTY = new Color('#3b2b25');
 const AGENT_FLEE = new Color('#ff2a1f');
 const DRAGON = new Color('#3a0d0a');
 const DRAGON_REACH = new Color('#e0402a');
-/** How high the dragons fly, metres. */
+/** How high above the ground the dragons fly, metres. */
 const DRAGON_ALTITUDE = 80;
 
 /**
@@ -31,7 +33,6 @@ export function markerScale(height: number, size: number, pixels: number): numbe
 }
 
 export class WorldView {
-  readonly ground: Mesh;
   readonly agents: InstancedMesh;
   readonly places: InstancedMesh;
   /** A dart per dragon, and a ring as wide as its fright; folded away while it is not in the air. */
@@ -43,13 +44,10 @@ export class WorldView {
   private readonly ahead = new Float64Array(2);
   private placesShownAt = -Infinity;
   private placesScale = -1;
+  private placesGround = -1;
 
-  constructor(private readonly state: SimState, private readonly link: Link) {
-    MAP_HALF.value = state.size / 2;
-    const g = new PlaneGeometry(state.size * 6, state.size * 6).rotateX(-Math.PI / 2);
-    this.ground = new Mesh(g, GROUND.make());
-    this.ground.frustumCulled = false;
-
+  /** `ground`: the ground's height as drawn, which the markers stand on. */
+  constructor(private readonly state: SimState, private readonly link: Link, private readonly ground: Ground) {
     const person = new CylinderGeometry(0.28, 0.32, 1.8, 6).translate(0, 0.9, 0);
     this.agents = new InstancedMesh(person, MARKER.make(), state.agentCount);
     this.agents.instanceColor = new InstancedBufferAttribute(new Float32Array(state.agentCount * 3), 3);
@@ -75,20 +73,23 @@ export class WorldView {
 
   /** Everything to add to the scene. */
   meshes(): Mesh[] {
-    return this.state.dragonCount ? [this.ground, this.places, this.agents, this.dragons, this.reach] : [this.ground, this.places, this.agents];
+    return this.state.dragonCount ? [this.places, this.agents, this.dragons, this.reach] : [this.places, this.agents];
   }
 
-  /** Moves every marker to game time `t`. Returns whether the read of the state was clean (no commit meanwhile). */
-  update(t: number, eyeHeight: number): boolean {
+  /**
+   * Moves every marker to game time `t`; `ground` counts changes of the ground (the places stand again when it
+   * changed). Returns whether the read of the state was clean (no commit meanwhile).
+   */
+  update(t: number, eyeHeight: number, ground: number): boolean {
     const s = markerScale(eyeHeight, 0.6, 4), ps = markerScale(eyeHeight, 8, 5);
     const clean = this.link.readConsistent(() => this.readAgents(t, s));
     this.agents.instanceMatrix.needsUpdate = true;
     this.agents.instanceColor!.needsUpdate = true;
     if (this.state.dragonCount) this.readDragons(t, markerScale(eyeHeight, 24, 30));
     // Places change slowly: their stock is drawn twice a game hour, or when the scale changes.
-    if (Math.abs(t - this.placesShownAt) > 1_800 || ps !== this.placesScale) {
+    if (Math.abs(t - this.placesShownAt) > 1_800 || ps !== this.placesScale || ground !== this.placesGround) {
       this.readPlaces(t, ps);
-      this.placesShownAt = t; this.placesScale = ps;
+      this.placesShownAt = t; this.placesScale = ps; this.placesGround = ground;
       this.places.instanceMatrix.needsUpdate = true;
       this.places.instanceColor!.needsUpdate = true;
     }
@@ -101,7 +102,8 @@ export class WorldView {
     let frightened = 0;
     for (let i = 0; i < this.state.agentCount; i++) {
       positionAt(a, i, t, this.pos);
-      writeMatrix(m, i, this.pos[0]!, this.pos[1]!, s);
+      const x = this.pos[0]!, z = this.pos[1]!;
+      writeMatrix(m, i, x, z, s, this.ground(x, z));
       const mode = a.mode[i]!, act = a.act[i]!;
       const fled = alarm[i]! <= t && t - alarm[i]! < FLEE_SECONDS;
       if (fled) frightened++;
@@ -118,8 +120,9 @@ export class WorldView {
       const flying = dragonAt(this.state, k, t, this.pos);
       dragonAt(this.state, k, t + 60, this.ahead);
       const yaw = Math.atan2(this.ahead[0]! - this.pos[0]!, this.ahead[1]! - this.pos[1]!);
-      writeMatrix(d, k, this.pos[0]!, this.pos[1]!, flying ? s : 0, DRAGON_ALTITUDE, yaw);
-      writeMatrix(r, k, this.pos[0]!, this.pos[1]!, flying ? this.state.dragons.radius[k]! : 0, 0.5);
+      const x = this.pos[0]!, z = this.pos[1]!, y = this.ground(x, z);
+      writeMatrix(d, k, x, z, flying ? s : 0, y + DRAGON_ALTITUDE, yaw);
+      writeMatrix(r, k, x, z, flying ? this.state.dragons.radius[k]! : 0, y + 2);
     }
     this.dragons.instanceMatrix.needsUpdate = true;
     this.reach.instanceMatrix.needsUpdate = true;
@@ -128,7 +131,7 @@ export class WorldView {
   private readPlaces(t: number, s: number): void {
     const p = this.state.places, m = this.places.instanceMatrix.array as Float32Array, c = this.places.instanceColor!.array as Float32Array;
     for (let j = 0; j < this.state.placeCount; j++) {
-      writeMatrix(m, j, p.x[j]!, p.z[j]!, s);
+      writeMatrix(m, j, p.x[j]!, p.z[j]!, s, this.ground(p.x[j]!, p.z[j]!));
       const k = p.kind[j]!;
       const col = CONSUMED[k] && stockAt(p, j, t) < 1 ? PLACE_EMPTY : PLACE[k]!;
       c[j * 3] = col.r; c[j * 3 + 1] = col.g; c[j * 3 + 2] = col.b;

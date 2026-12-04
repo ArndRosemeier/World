@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@futuremagic/core": "file:vendor/assetgenerator/packages/core",
+    "@futuremagic/land": "file:vendor/assetgenerator/packages/land",
     "@futuremagic/stage": "file:vendor/assetgenerator/packages/stage",
     "three": "^0.186.1"
   },

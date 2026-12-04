@@ -66,3 +66,16 @@ behind the clock slows instead of minds getting dumber. Caps: ~150 relations, a 
   per game day, the slowest tick 11 ms, each layer far under its budget. `--burn` adds the budgets' worth of busy
   work per thought, standing in for the full minds to come.
 - M0 is done with that; next is M1, the land.
+
+## M1 status
+
+- Done: MasterWorld's natural land moved into `@futuremagic/land` in AssetGenerator (#225, with drawn coastlines and
+  `peninsula`); MasterWorld builds on it, its land unchanged (`test/landGolden.test.ts`, 9,800 points; MasterWorld #605,
+  #606).
+- Done: the peninsula in World (`src/land`): 24 km, about 225 km² of land, a spine of hills and mountains up to
+  600–1,300 m, rivers and lakes, islands offshore, and a 1.8 km neck to the mainland with a saddle of 460–1,280 m
+  (seeds 1–5). The simulation lives south of the neck; the mainland beyond is drawn, not lived in.
+- Done: places on dry land, springs by rivers and lakes, bands on land (`genesis`).
+- Done: the ground in the view, from the whole 55 km down to 8 m cells, built by land workers in the background;
+  the sea drawn by depth; the eye zooms to 60 km and stands on the ground.
+- Next is M2, living plants.

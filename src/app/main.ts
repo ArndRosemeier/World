@@ -6,10 +6,12 @@
  */
 import { createRenderer, GraphicsUnavailable, Stage } from '@futuremagic/stage';
 import { Color, DirectionalLight, HemisphereLight, Scene } from 'three/webgpu';
+import { LandWorkers } from '../host/land';
 import { startWorld } from '../host/web';
 import { DAY, GAME_SECONDS_PER_REAL_SECOND, HOUR, TICK } from '../sim/time';
 import { EagleCamera } from './camera';
 import { KINDS } from './materials';
+import { Terrain } from './terrain';
 import { WorldView } from './view';
 
 const SPEEDS = [0, 1, 10, 100, 1000] as const;
@@ -70,7 +72,11 @@ async function main(): Promise<void> {
   sun.position.set(0.4, 1, 0.3);
   scene.add(sun);
 
-  const eye = new EagleCamera(canvas);
+  // The ground: built by a few land workers (besides the simulation's threads) into the terrain's tiles.
+  let terrain: Terrain | null = null;
+  const landThreads = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+  const land = new LandWorkers(seed, world.state.size, landThreads, (m) => terrain!.add(m), (e) => showError('The land could not be built', e));
+  const eye = new EagleCamera(canvas, (x, z) => terrain?.drawnHeight(x, z) ?? 0);
   // ?eye=x,z,distance[,heading,tilt] puts the eye somewhere (for screenshots and bug reports).
   const at = new URLSearchParams(location.search).get('eye');
   if (at) {
@@ -80,7 +86,9 @@ async function main(): Promise<void> {
     eye.update();
   }
   const stage = new Stage(renderer, scene, eye.camera, { kinds: () => KINDS.warm() });
-  const view = new WorldView(world.state, world.link);
+  const ground = new Terrain(stage, land, (e) => showError('The ground could not be drawn', e));
+  terrain = ground;
+  const view = new WorldView(world.state, world.link, (x, z) => ground.drawnHeight(x, z));
   const resize = (): void => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     renderer.setSize(w, h, false);
@@ -91,7 +99,7 @@ async function main(): Promise<void> {
   await stage.warmUp();
   // Added once their shaders are built; the builds take turns under the Stage's cap, which frees a turn each frame,
   // so the loop below must already be running (awaiting the adds here would wait forever).
-  Promise.all(view.meshes().map((m) => stage.add(m))).catch((e) => showError('The view could not be built', e));
+  Promise.all([ground.group, ground.sea, ...view.meshes()].map((m) => stage.add(m))).catch((e) => showError('The view could not be built', e));
 
   // Time: the display clock runs at the chosen speed but never ahead of the simulation (when the simulation falls
   // behind, the clock slows rather than the world).
@@ -120,14 +128,17 @@ async function main(): Promise<void> {
     shown = next;
     // Ask for a little more than is shown, so the next frames find it ready.
     world.link.setTarget(shown + Math.max(2 * TICK, speed * GAME_SECONDS_PER_REAL_SECOND * 0.25));
-    if (!view.update(shown, eye.height)) torn++;
+    ground.update(eye.camera.position);
+    eye.update();
+    if (!view.update(shown, eye.height, ground.version)) torn++;
     buttons.forEach((b, i) => b.classList.toggle('on', i === speedIndex));
-    const st = world.link.stats;
+    const st = world.link.stats, tiles = ground.counts;
     $('hud').textContent =
       `${clockText(shown)}  ·  ${speed === 0 ? 'paused' : `${speed}x`}${speed > 0 && actual < speed * 0.9 ? ` (running at ${actual.toFixed(actual < 10 ? 1 : 0)}x: the simulation is behind)` : ''}\n` +
       `${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places · ${shards} shards · ${fps.toFixed(0)} fps\n` +
       `ticks ${st.ticks.toLocaleString('en')} · think ${(st.thinkMs / Math.max(1, st.ticks) * 1000).toFixed(0)} µs/tick · commit ${(st.commitMs / Math.max(1, st.ticks) * 1000).toFixed(0)} µs/tick${torn ? ` · ${torn} torn reads` : ''}\n` +
       `eye at ${eye.height < 1000 ? `${eye.height.toFixed(0)} m` : `${(eye.height / 1000).toFixed(1)} km`}` +
+      ` · ground: ${tiles.drawn} tiles drawn, ${tiles.built} built${tiles.wanted ? `, ${tiles.wanted} to build` : ''} (${land.built ? (land.buildMs / land.built).toFixed(0) : '–'} ms each on ${landThreads} threads)` +
       (storm === undefined ? '' : `\ndragon storm from ${clockText(storm * HOUR)}${view.frightened ? ` · ${view.frightened.toLocaleString('en')} running from it` : ''}`);
     stage.frame();
     renderer.render(scene, eye.camera);

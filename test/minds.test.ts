@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  DAY, DELIBERATION_UNITS, dragonStorm, genesis, HOUR, INBOX, LocalPool, MEMORIES, NONE, ownMind, PLAN_UNITS,
+  DAY, DELIBERATION_UNITS, dragonStorm, genesis, HOUR, INBOX, LocalPool, MAP_SIZE, MEMORIES, NONE, ownMind, PLAN_UNITS,
   REFLECT_UNITS, RELATIONS, Sim, TELL, TICK, TRAVEL, type SimState,
 } from '../src/sim';
 import { MEM_TOLD, remember } from '../src/sim/mind/memory';
@@ -67,8 +67,8 @@ test('a reflection keeps the most telling memories, oldest first, and drops fade
 });
 
 test('the dragon storm: those under it run, and their replanning waits its turn within the slots', () => {
-  const size = 8_000, storm = HOUR;
-  const state = genesis({ seed: 24, agents: 2_000, size, dragons: dragonStorm(size, storm) });
+  const storm = HOUR;
+  const state = genesis({ seed: 24, agents: 2_000, dragons: dragonStorm(MAP_SIZE, storm) });
   const sim = new Sim(state, new LocalPool(state, 2));
   const roar = storm + 3 * HOUR;
   sim.runUntil(roar - TICK);
@@ -95,7 +95,8 @@ test('the dragon storm: those under it run, and their replanning waits its turn 
         const away = Math.hypot(a.x1[i]! - ax, a.z1[i]! - az) > Math.hypot(a.x0[i]! - ax, a.z0[i]! - az);
         if (a.mode[i] === TRAVEL && away) running++;
       }
-      assert.ok(scared > state.agentCount * 0.3, `the roar frightened only ${scared}`);
+      // The roar reaches 4 km round the middle: some 50 km² of the peninsula's 230 km² of land.
+      assert.ok(scared > state.agentCount * 0.15, `the roar frightened only ${scared}`);
       assert.ok(running > scared * 0.9, `only ${running} of ${scared} frightened agents run away`);
     }
     backlog = Math.max(backlog, sim.stats.maxWaiting);

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { nodePool } from '../src/host/node';
-import { DAY, dragonStorm, genesis, HOUR, LocalPool, Sim, stateHash, type ThinkPool } from '../src/sim';
+import { DAY, dragonStorm, genesis, HOUR, LocalPool, MAP_SIZE, Sim, stateHash, type ThinkPool } from '../src/sim';
 
 const AGENTS = 2_000;
 
@@ -55,8 +55,7 @@ test('a world cut into steps reaches the same state as one run straight through'
 
 test('a dragon storm thinks the same on any number of shards', () => {
   const hashes = [1, 7].map((shards) => {
-    const size = 8_000;
-    const state = genesis({ seed: 13, agents: AGENTS, size, dragons: dragonStorm(size, HOUR / 2) });
+    const state = genesis({ seed: 13, agents: AGENTS, dragons: dragonStorm(MAP_SIZE, HOUR / 2) });
     new Sim(state, new LocalPool(state, shards)).runUntil(4 * HOUR);
     return stateHash(state);
   });

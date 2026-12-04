@@ -5,11 +5,16 @@
  *  - left drag: pan (the ground under the cursor follows it)
  *  - right drag (or shift + left drag): turn and tilt
  */
-import { PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from 'three/webgpu';
+import { PerspectiveCamera, Raycaster, Vector2, Vector3 } from 'three/webgpu';
 
-const GROUND = new Plane(new Vector3(0, 1, 0), 0);
 export const MIN_DIST = 4;
+/** Far enough to see about 55 km across: the whole peninsula, the sea round it and the mainland beyond the neck. */
 export const MAX_DIST = 60_000;
+/** The eye keeps at least this far above the ground, metres. */
+const CLEARANCE = 2;
+
+/** The ground's height at (x, z) as drawn. */
+export type Ground = (x: number, z: number) => number;
 
 export class EagleCamera {
   readonly camera = new PerspectiveCamera(50, 1, 0.1, 200_000);
@@ -23,7 +28,7 @@ export class EagleCamera {
   private readonly ndc = new Vector2();
   private drag: { mode: 'pan' | 'turn'; x: number; y: number; grab: Vector3 | null } | null = null;
 
-  constructor(private readonly el: HTMLElement) {
+  constructor(private readonly el: HTMLElement, private readonly ground: Ground) {
     el.addEventListener('wheel', this.onWheel, { passive: false });
     el.addEventListener('pointerdown', this.onDown);
     el.addEventListener('pointermove', this.onMove);
@@ -33,9 +38,10 @@ export class EagleCamera {
     this.update();
   }
 
-  /** Height of the eye above the ground, metres. */
+  /** Height of the eye above the ground under it, metres. */
   get height(): number {
-    return this.camera.position.y;
+    const p = this.camera.position;
+    return p.y - this.ground(p.x, p.z);
   }
 
   resize(w: number, h: number): void {
@@ -43,26 +49,41 @@ export class EagleCamera {
     this.update();
   }
 
-  /** Places the camera from target, distance, heading and tilt. */
+  /** Places the camera from target, distance, heading and tilt (the target on the ground, the eye above it). */
   update(): void {
+    this.target.y = this.ground(this.target.x, this.target.z);
     const c = Math.cos(this.pitch);
     this.camera.position.set(
       this.target.x + this.dist * c * Math.sin(this.yaw),
       this.target.y + this.dist * Math.sin(this.pitch),
       this.target.z + this.dist * c * Math.cos(this.yaw),
     );
+    const p = this.camera.position;
+    p.y = Math.max(p.y, this.ground(p.x, p.z) + CLEARANCE);
     this.camera.lookAt(this.target);
     this.camera.near = Math.min(10, Math.max(0.05, this.dist * 0.002));
     this.camera.far = this.dist * 8 + 50_000;
     this.camera.updateProjectionMatrix();
   }
 
-  /** The ground point under the pixel (x, y) of the element, or null above the horizon. */
+  /**
+   * The ground point under the pixel (x, y) of the element, or null above the horizon: marched along the ray in steps
+   * a fiftieth of the way so far, then halved down to a decimetre where it first goes under the ground.
+   */
   groundAt(x: number, y: number, out = new Vector3()): Vector3 | null {
     const r = this.el.getBoundingClientRect();
     this.ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(this.ndc, this.camera);
-    return this.ray.ray.intersectPlane(GROUND, out);
+    const o = this.ray.ray.origin, d = this.ray.ray.direction;
+    const under = (t: number): boolean => o.y + d.y * t <= this.ground(o.x + d.x * t, o.z + d.z * t);
+    let t0 = 0, t1 = 0;
+    for (let step = 1; ; step = Math.max(1, t1 * 0.02)) {
+      t0 = t1; t1 += step;
+      if (t1 > MAX_DIST * 8) return null;
+      if (under(t1)) break;
+    }
+    while (t1 - t0 > 0.1) { const m = (t0 + t1) / 2; if (under(m)) t1 = m; else t0 = m; }
+    return out.copy(d).multiplyScalar(t1).add(o);
   }
 
   private readonly onWheel = (e: WheelEvent): void => {
@@ -107,6 +128,5 @@ export class EagleCamera {
     const lim = MAX_DIST;
     this.target.x = Math.min(lim, Math.max(-lim, this.target.x));
     this.target.z = Math.min(lim, Math.max(-lim, this.target.z));
-    this.target.y = 0;
   }
 }
