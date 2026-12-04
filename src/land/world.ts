@@ -5,6 +5,7 @@
  */
 import { Land, drawnOutline, peninsula, type Peninsula } from '@futuremagic/land';
 import { WORLD_HYDRO, WORLD_SHAPE } from './shape';
+import { buildSite, type Site } from './site';
 
 /** Side of the square map, metres (Arnd, ledger row 1: 24 km). */
 export const MAP_SIZE = 24_000;
@@ -35,6 +36,13 @@ export class WorldLand {
     if (Math.abs(x) > h || Math.abs(z) > h || z < this.saddleZ) return false;
     return this.land.skeleton.elevation(x, z) > DRY;
   }
+
+  /** The ground plants grow on, a hectare a cell (site.ts): made on first use (about a second), then kept. */
+  get site(): Site {
+    return (this.siteMade ??= buildSite(this));
+  }
+
+  private siteMade: Site | undefined;
 
   /** Whether a river runs within `r` metres of (x, z), or a lake's water or shore lies there. */
   byWater(x: number, z: number, r: number): boolean {

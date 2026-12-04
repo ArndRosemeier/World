@@ -81,4 +81,28 @@ behind the clock slows instead of minds getting dumber. Caps: ~150 relations, a 
 - Done: places on dry land, springs by rivers and lakes, bands on land (`genesis`).
 - Done: the ground in the view, from the whole 55 km down to 8 m cells, built by land workers in the background;
   the sea drawn by depth; the eye zooms to 60 km and stands on the ground.
-- Next is M2, living plants.
+- M1 is done with that.
+
+## M2 status
+
+- Done: the living fields (`src/sim/plants.ts`; ledger row 18): every hectare of the map holds four guilds (grass,
+  heath, broadleaf and pine woods) as cover, with the room its site gives each (`src/land/site.ts`: warmth, wetness,
+  soil, exposure to wind and salt). They grow in the growing season, compete, seed into their neighbours, burn in dry
+  summers and come back (succession), and woods fall in gaps. A step every 5 game days, about 2–3 ms for the whole
+  map; the world opens on fields settled by 160 years of growth.
+- Done: the small grazers (hares, rabbits) in the fields from the start (Arnd: "also consider herbivores, they will play
+  a role here"; ledger row 19): they eat the forage by season, breed, die of age, predators, crowding and hunger,
+  spread to their neighbours; their grazing pressure keeps tree seedlings and heath down. The deer of M3 eat from the
+  same forage.
+- Done: the observatory (`npm run observe`): a century of history on many seeds (worlds without minds run their
+  fields years in seconds, `passTime`), charts and maps in one HTML report, and M2's gate (`--check`, ledger row 20).
+  Seeds 1–4: every guild within 70–146 % of its mean, drift under 6 %, 95–97 % of the land keeps its main cover from
+  year 50 to 100, 1.8–3.7 small grazers a hectare; 26 s on 4 cores. In CI.
+- Done: the plain 2D map (`?map`): the living land from above in the colours of its season, years in seconds
+  without agents, a layer for the grazers, the hectare under the pointer; agents and places when there are agents.
+- Done: trees from the fields in the 3D view: the ground takes the fields' colours, and the woods stand on it crown by
+  crown, as many as the canopy covers (`woodsFromAfar`: a seeded threshold per tree spot, so woods grow at their edges
+  and no tree moves). `?from=Y` starts a world without agents Y years in.
+- Not yet: trees as 3D models near the eye (@futuremagic/vegetation's models, drawn instanced); the crowns on the
+  ground stand in for them at every height.
+- Next is M3, the first animals.

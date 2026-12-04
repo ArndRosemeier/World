@@ -8,6 +8,7 @@
  */
 import { hash2i, hash32 } from '@futuremagic/core';
 import { applyDragons } from './events';
+import { growFields, PLANT_STEP, yearsAtStep, STEPS_A_YEAR } from './plants';
 import { BEGIN, DELIBERATE, FINISH, GO, Intents, NEEDS_SLOT, ROAM, TELL, WAIT } from './intents';
 import { deliver, MEM_MET_NEED, MEM_REFUSED, remember } from './mind/memory';
 import { MEET_SECONDS, NEEDS } from './needs';
@@ -37,10 +38,14 @@ export interface CommitStats {
   frightened: number;
   /** Messages that found the inbox full. */
   dropped: number;
+  /** The living fields (plants.ts): fires, hectares burnt, gaps in the woods. */
+  fires: number;
+  burnt: number;
+  gaps: number;
 }
 
 export function emptyStats(): CommitStats {
-  return { intents: 0, byKind: [0, 0, 0, 0, 0, 0, 0, 0], refused: 0, granted: 0, waiting: 0, maxWaiting: 0, longestWait: 0, frightened: 0, dropped: 0 };
+  return { intents: 0, byKind: [0, 0, 0, 0, 0, 0, 0, 0], refused: 0, granted: 0, waiting: 0, maxWaiting: 0, longestWait: 0, frightened: 0, dropped: 0, fires: 0, burnt: 0, gaps: 0 };
 }
 
 /** Reused between ticks: the order keys and the (shard, row) of each intent. */
@@ -152,9 +157,36 @@ export function commit(state: SimState, shards: readonly Intents[], stats: Commi
   }
   const t = clock.t[0]! + TICK;
   stats.frightened += applyDragons(state, t);
+  // The living fields grow at the end of each of their steps (a whole number of ticks).
+  if ((tick + 1) % TICKS_A_PLANT_STEP === 0) growStep(state, (tick + 1) / TICKS_A_PLANT_STEP - 1, stats);
   grantDeliberation(state, askN, stats);
   clock.t[0] = t;
   clock.tick[0] = tick + 1;
+}
+
+const TICKS_A_PLANT_STEP = PLANT_STEP / TICK;
+if (!Number.isInteger(TICKS_A_PLANT_STEP)) throw new Error('commit: a plant step must be a whole number of ticks');
+
+/** The fields' step `s`: game time [s, s + 1) · PLANT_STEP. */
+function growStep(state: SimState, s: number, stats: CommitStats): void {
+  growFields(state, s, yearsAtStep(s), 1 / STEPS_A_YEAR, stats);
+}
+
+/**
+ * History for a world without agents (the observatory's plants): the clock jumps from one plant step to the next up to
+ * `t` (game seconds, at most), growing the fields at each, with nothing else to happen in between. A world with agents
+ * or dragons is refused loudly: their history mode comes with the animals (M3).
+ */
+export function passTime(state: SimState, t: number, stats: CommitStats): void {
+  if (state.agentCount > 0 || state.dragonCount > 0) throw new Error(`passTime: the world has ${state.agentCount} agents and ${state.dragonCount} dragons; history without minds is for empty worlds (M2's observatory)`);
+  const clock = mutable(state).clock;
+  for (;;) {
+    const tick = clock.tick[0]!, next = (Math.floor(tick / TICKS_A_PLANT_STEP) + 1) * TICKS_A_PLANT_STEP;
+    if (next * TICK > t) break;
+    growStep(state, next / TICKS_A_PLANT_STEP - 1, stats);
+    clock.tick[0] = next;
+    clock.t[0] = next * TICK;
+  }
 }
 
 /** The agents asking to deliberate this tick, in the tick's order, and their serving order (reused between ticks). */

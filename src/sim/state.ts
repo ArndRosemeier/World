@@ -137,6 +137,34 @@ export const DRAGON = {
   t0: 'f64', x0: 'f64', z0: 'f64', x1: 'f64', z1: 'f64', speed: 'f32', radius: 'f32',
 } as const;
 
+/** Plant guilds (plants.ts): grass and herbs, heath and scrub, broadleaf woods, pine. */
+export const GUILDS = 4;
+
+/**
+ * The living fields: the map in cells of a hectare (src/land/site.ts `FIELD_CELL`), row by row from the map's
+ * north-west corner (x fastest). Plants are not entities but cover per guild; the small grazers (hares, rabbits) are a
+ * number per hectare. Grown, grazed, burnt and seeded by plants.ts, which the commit runs every `PLANT_STEP`.
+ * Mutate only via commit.ts (and plants.ts, its world system) and genesis.ts.
+ */
+export const FIELD = {
+  /** Cover per guild, 0..1 of the ground (the trees' canopy over the ground layer of grass and heath). */
+  cover: ['f32', GUILDS],
+  /** The most of each guild the site can hold, 0..1: from its soil, wetness, warmth and shelter (static). */
+  room: ['f32', GUILDS],
+  /** How wet the soil is, 0..1 (static; fires spread less where it is wet). */
+  wet: 'f32',
+  /** When it last burnt, in years (`yearsAt`; −1000: not in living memory). */
+  burnt: 'f32',
+  /** Small grazers (hares and rabbits), animals per hectare. */
+  grazers: 'f32',
+  /** The share of the ground layer's forage grazed down, 0..1; it grows back. */
+  eaten: 'f32',
+  /** How hard the ground is grazed, t of forage per hectare and year (smoothed over weeks): what checks heath and tree seedlings. */
+  pressure: 'f32',
+  /** 1: dry land in the map, where the fields live. */
+  land: 'u8',
+} as const;
+
 /** Whether each place kind is used up by meeting its need (food is; a spring and a shelter are not). */
 export const CONSUMED: readonly boolean[] = [false, true, false];
 
@@ -148,11 +176,14 @@ export interface SharedState {
   readonly agentCount: number;
   readonly placeCount: number;
   readonly dragonCount: number;
+  /** Cells per side of the living fields (FIELD); the cell is the map's side over it. */
+  readonly fieldSide: number;
   readonly agents: ArrayBufferLike;
   readonly places: ArrayBufferLike;
   readonly clock: ArrayBufferLike;
   readonly minds: ArrayBufferLike;
   readonly dragons: ArrayBufferLike;
+  readonly field: ArrayBufferLike;
 }
 
 /** The writable public tables (commit and genesis only). */
@@ -161,6 +192,7 @@ export interface PublicColumns {
   places: Columns<typeof PLACE>;
   clock: Columns<typeof CLOCK>;
   dragons: Columns<typeof DRAGON>;
+  field: Columns<typeof FIELD>;
 }
 export type MindColumns = Columns<typeof MIND>;
 
@@ -177,6 +209,10 @@ export class SimState {
   readonly places: Frozen<typeof PLACE>;
   readonly clock: Frozen<typeof CLOCK>;
   readonly dragons: Frozen<typeof DRAGON>;
+  readonly field: Frozen<typeof FIELD>;
+  readonly fieldSide: number;
+  /** Side of a field's cell, metres. */
+  readonly fieldCell: number;
   /** Read-only view of the minds, for reports and the view (never read another agent's row during think). */
   readonly minds: Frozen<typeof MIND>;
 
@@ -186,11 +222,14 @@ export class SimState {
     this.agentCount = shared.agentCount;
     this.placeCount = shared.placeCount;
     this.dragonCount = shared.dragonCount;
+    this.fieldSide = shared.fieldSide;
+    this.fieldCell = shared.size / shared.fieldSide;
     const m: PublicColumns = {
       agents: columns(AGENT, shared.agents, shared.agentCount),
       places: columns(PLACE, shared.places, shared.placeCount),
       clock: columns(CLOCK, shared.clock, 1),
       dragons: columns(DRAGON, shared.dragons, shared.dragonCount),
+      field: columns(FIELD, shared.field, shared.fieldSide * shared.fieldSide),
     };
     MUTABLE.set(this, m);
     const minds = columns(MIND, shared.minds, shared.agentCount);
@@ -199,18 +238,20 @@ export class SimState {
     this.places = m.places;
     this.clock = m.clock;
     this.dragons = m.dragons;
+    this.field = m.field;
     this.minds = minds;
   }
 
   /** A new, zeroed state. `shared`: in SharedArrayBuffers, for worker threads. */
-  static allocate(seed: number, size: number, agentCount: number, placeCount: number, dragonCount: number, shared: boolean): SimState {
+  static allocate(seed: number, size: number, agentCount: number, placeCount: number, dragonCount: number, fieldSide: number, shared: boolean): SimState {
     return new SimState({
-      seed, size, agentCount, placeCount, dragonCount,
+      seed, size, agentCount, placeCount, dragonCount, fieldSide,
       agents: allocateTable(AGENT, agentCount, shared),
       places: allocateTable(PLACE, placeCount, shared),
       clock: allocateTable(CLOCK, 1, shared),
       minds: allocateTable(MIND, agentCount, shared),
       dragons: allocateTable(DRAGON, dragonCount, shared),
+      field: allocateTable(FIELD, fieldSide * fieldSide, shared),
     });
   }
 

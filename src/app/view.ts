@@ -15,8 +15,11 @@ const AGENT_ROAM = new Color('#b9b195');
 /** Per need: walking to meet it, and meeting it. */
 const AGENT_ERRAND = [new Color('#4b9be0'), new Color('#e0683f'), new Color('#9a7bd0')];
 const AGENT_ACT = [new Color('#9fd0ff'), new Color('#ffb08a'), new Color('#d2c2ff')];
-const PLACE = [new Color('#2a74c4'), new Color('#c2402a'), new Color('#7a5a3a')];
-const PLACE_EMPTY = new Color('#3b2b25');
+/** Per place kind (sim/state.ts `KIND`), and a used-up place; the 2D map (map.ts) draws them the same. */
+export const PLACE_COLOURS = ['#2a74c4', '#c2402a', '#7a5a3a'] as const;
+export const PLACE_EMPTY_COLOUR = '#3b2b25';
+const PLACE = PLACE_COLOURS.map((h) => new Color(h));
+const PLACE_EMPTY = new Color(PLACE_EMPTY_COLOUR);
 /** Running from a dragon; the dragon and the reach of its fright. */
 const AGENT_FLEE = new Color('#ff2a1f');
 const DRAGON = new Color('#3a0d0a');
@@ -81,8 +84,9 @@ export class WorldView {
   }
 
   /** Everything to add to the scene. */
+  /** The meshes to add to the stage (an instanced mesh of none cannot be drawn: a world without agents has no agents' mesh). */
   meshes(): Mesh[] {
-    return this.state.dragonCount ? [this.places, this.agents, this.dragons, this.reach] : [this.places, this.agents];
+    return [this.places, ...(this.state.agentCount ? [this.agents] : []), ...(this.state.dragonCount ? [this.dragons, this.reach] : [])];
   }
 
   /**

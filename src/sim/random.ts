@@ -6,7 +6,7 @@
 import { hash3i, hashCombine, hashToFloat } from '@futuremagic/core';
 
 /** Salts for the uses of a random number that are not an agent's thought. */
-export const SALT = { genesis: 0x67656e65, commit: 0x636f6d6d } as const;
+export const SALT = { genesis: 0x67656e65, commit: 0x636f6d6d, weather: 0x77656174, fire: 0x66697265, spread: 0x73707264, gap: 0x67617073 } as const;
 
 /** The `n`-th number in [0, 1) of the agent's thought number `thinks`. */
 export function agentRandom(seed: number, agent: number, thinks: number, n: number): number {
@@ -15,5 +15,15 @@ export function agentRandom(seed: number, agent: number, thinks: number, n: numb
 
 /** A number in [0, 1) for (salt, a, b) under the world seed. */
 export function worldRandom(seed: number, salt: number, a: number, b: number): number {
-  return hashToFloat(hash3i(hashCombine(seed, salt), a, b, 0));
+  return streamRandom(saltedSeed(seed, salt), a, b);
+}
+
+/** The world seed under a salt, for drawing many numbers of one use in a loop (`streamRandom`). */
+export function saltedSeed(seed: number, salt: number): number {
+  return hashCombine(seed, salt);
+}
+
+/** `worldRandom` with the salted seed made once (`saltedSeed`): the same numbers. */
+export function streamRandom(salted: number, a: number, b: number): number {
+  return hashToFloat(hash3i(salted, a, b, 0));
 }

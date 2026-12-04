@@ -2,66 +2,38 @@
  * The page: starts the simulation worker, draws the world from shared memory, and steers time.
  *
  * URL options: ?seed=1&agents=10000&shards=4&speed=1 (speed: 0, 1, 10, 100, 1000)&eye=x,z,distance[,heading,tilt]
- * &storm=H (the testbed's dragon storm, H game hours in).
+ * &storm=H (the testbed's dragon storm, H game hours in)&from=Y (start Y years in, page.ts `startTime`). ?map shows the
+ * plain 2D map instead (map.ts).
  */
-import { createRenderer, GraphicsUnavailable, Stage } from '@futuremagic/stage';
+import { createRenderer, Stage } from '@futuremagic/stage';
 import { Color, DirectionalLight, HemisphereLight, Scene } from 'three/webgpu';
 import { LandWorkers } from '../host/land';
 import { startWorld } from '../host/web';
-import { DAY, GAME_SECONDS_PER_REAL_SECOND, HOUR, TICK } from '../sim/time';
+import { GAME_SECONDS_PER_REAL_SECOND, HOUR, TICK, yearText } from '../sim/time';
 import { EagleCamera } from './camera';
-import { KINDS } from './materials';
+import { FieldTint } from './fields';
+import { mapPage } from './map';
+import { KINDS, standInAttribute } from './materials';
+import { $, clockText, hasOption, needIsolation, option, showError, speedButtons, startTime } from './page';
 import { Terrain } from './terrain';
 import { WorldView } from './view';
 
 const SPEEDS = [0, 1, 10, 100, 1000] as const;
 
-const $ = <T extends HTMLElement>(id: string): T => {
-  const el = document.getElementById(id);
-  if (!el) throw new Error(`page: #${id} is missing from index.html`);
-  return el as T;
-};
-
-/** The page's one error surface: a panel over the view that says what went wrong. */
-function showError(what: string, err: unknown): void {
-  const panel = $('error');
-  const msg = err instanceof GraphicsUnavailable ? err.why : err instanceof Error ? err.message : String(err);
-  panel.hidden = false;
-  panel.textContent = `${what}\n\n${msg}`;
-  console.error(what, err);
-}
-
-window.addEventListener('error', (e) => showError('Something went wrong', e.error ?? e.message));
-window.addEventListener('unhandledrejection', (e) => showError('Something went wrong', e.reason));
-
-function option(name: string, fallback: number): number {
-  const raw = new URLSearchParams(location.search).get(name);
-  if (raw === null) return fallback;
-  const v = Number(raw);
-  if (!Number.isFinite(v) || v < 0) throw new Error(`URL option ${name}=${raw} is not a number >= 0`);
-  return v;
-}
-
-/** "Day 3, 14:05" for a game time. */
-export function clockText(t: number): string {
-  const day = Math.floor(t / DAY) + 1, s = t - (day - 1) * DAY;
-  const h = Math.floor(s / 3_600), m = Math.floor((s % 3_600) / 60);
-  return `Day ${day}, ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
-
 async function main(): Promise<void> {
-  if (!crossOriginIsolated) throw new Error('This page must be cross-origin isolated (COOP and COEP headers) to share memory between the simulation threads. Serve it with `npm run dev` or `npm run preview`.');
+  needIsolation();
   const seed = option('seed', 1), agents = option('agents', 10_000);
   const shards = option('shards', Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)));
   let speedIndex = Math.max(0, SPEEDS.indexOf(option('speed', 1) as (typeof SPEEDS)[number]));
-  const storm = new URLSearchParams(location.search).has('storm') ? option('storm', 0) : undefined;
+  const storm = hasOption('storm') ? option('storm', 0) : undefined;
+  const start = startTime(agents > 0 || storm !== undefined);
 
   const canvas = $<HTMLCanvasElement>('view');
   const status = $('status');
   status.textContent = 'Starting the world…';
   const [{ renderer }, world] = await Promise.all([
     createRenderer(canvas, { backends: 'webgpu', depth: 'reversed', tone: 'agx' }),
-    startWorld({ seed, agents, shards, ...(storm === undefined ? {} : { storm }) }),
+    startWorld({ seed, agents, shards, map: true, ...(storm === undefined ? {} : { storm }) }),
   ]);
   world.failed.catch((e) => showError('The simulation stopped', e));
 
@@ -85,10 +57,12 @@ async function main(): Promise<void> {
     eye.target.set(v[0]!, 0, v[1]!); eye.dist = v[2]!; eye.yaw = v[3] ?? eye.yaw; eye.pitch = v[4] ?? eye.pitch;
     eye.update();
   }
-  const stage = new Stage(renderer, scene, eye.camera, { kinds: () => KINDS.warm() });
+  const stage = new Stage(renderer, scene, eye.camera, { kinds: () => KINDS.warm(), attribute: standInAttribute });
   const ground = new Terrain(stage, land, (e) => showError('The ground could not be drawn', e));
   terrain = ground;
   const view = new WorldView(world.state, world.link, (x, z) => ground.drawnHeight(x, z));
+  if (!world.map) throw new Error('the simulation sent no ground for the fields');
+  const fields = new FieldTint(world.state, world.link, world.map.site);
   const resize = (): void => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     renderer.setSize(w, h, false);
@@ -103,40 +77,42 @@ async function main(): Promise<void> {
 
   // Time: the display clock runs at the chosen speed but never ahead of the simulation (when the simulation falls
   // behind, the clock slows rather than the world).
-  const buttons = SPEEDS.map((s, i) => {
-    const b = document.createElement('button');
-    b.textContent = s === 0 ? 'pause' : `${s}x`;
-    b.addEventListener('click', () => { speedIndex = i; });
-    $('speeds').append(b);
-    return b;
-  });
+  const lightSpeed = speedButtons(SPEEDS.map((s) => (s === 0 ? 'pause' : `${s}x`)), (i) => { speedIndex = i; });
   window.addEventListener('keydown', (e) => {
     if (e.key === ' ') { speedIndex = speedIndex === 0 ? 1 : 0; e.preventDefault(); }
     const n = Number(e.key);
     if (Number.isInteger(n) && n >= 0 && n < SPEEDS.length) speedIndex = n;
   });
 
-  let shown = 0, last = performance.now(), fps = 60, actual = 0, torn = 0;
+  let shown = start, last = performance.now(), fps = 60, actual = 0, torn = 0;
   status.textContent = '';
+  world.link.setTarget(start);
   renderer.setAnimationLoop(() => {
     const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
     const speed = SPEEDS[speedIndex]!, want = shown + speed * GAME_SECONDS_PER_REAL_SECOND * dt;
-    const next = Math.min(want, world.link.simT);
-    actual += ((next - shown) / Math.max(dt, 1e-3) / GAME_SECONDS_PER_REAL_SECOND - actual) * 0.05;
-    shown = next;
-    // Ask for a little more than is shown, so the next frames find it ready.
-    world.link.setTarget(shown + Math.max(2 * TICK, speed * GAME_SECONDS_PER_REAL_SECOND * 0.25));
+    if (world.link.simT >= start) {
+      const next = Math.min(want, world.link.simT);
+      actual += ((next - shown) / Math.max(dt, 1e-3) / GAME_SECONDS_PER_REAL_SECOND - actual) * 0.05;
+      shown = next;
+      // Ask for a little more than is shown, so the next frames find it ready.
+      world.link.setTarget(shown + Math.max(2 * TICK, speed * GAME_SECONDS_PER_REAL_SECOND * 0.25));
+      status.textContent = '';
+    } else status.textContent = `Growing the fields to ${yearText(start)}… (${yearText(world.link.simT)})`;
     ground.update(eye.camera.position);
+    fields.update(shown);
     eye.update();
     if (!view.update(shown, eye.height, ground.version)) torn++;
-    buttons.forEach((b, i) => b.classList.toggle('on', i === speedIndex));
+    lightSpeed(speedIndex);
     const st = world.link.stats, tiles = ground.counts;
     $('hud').textContent =
-      `${clockText(shown)}  ·  ${speed === 0 ? 'paused' : `${speed}x`}${speed > 0 && actual < speed * 0.9 ? ` (running at ${actual.toFixed(actual < 10 ? 1 : 0)}x: the simulation is behind)` : ''}\n` +
+      `${yearText(shown)} · ${clockText(shown)}  ·  ${speed === 0 ? 'paused' : `${speed}x`}${speed > 0 && actual < speed * 0.9 ? ` (running at ${actual.toFixed(actual < 10 ? 1 : 0)}x: the simulation is behind)` : ''}\n` +
       `${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places · ${shards} shards · ${fps.toFixed(0)} fps\n` +
-      `ticks ${st.ticks.toLocaleString('en')} · think ${(st.thinkMs / Math.max(1, st.ticks) * 1000).toFixed(0)} µs/tick · commit ${(st.commitMs / Math.max(1, st.ticks) * 1000).toFixed(0)} µs/tick${torn ? ` · ${torn} torn reads` : ''}\n` +
+      (agents > 0 || storm !== undefined
+        ? `ticks ${st.ticks.toLocaleString('en')} · think ${(st.thinkMs / Math.max(1, st.ticks) * 1000).toFixed(0)} µs/tick · commit ${(st.commitMs / Math.max(1, st.ticks) * 1000).toFixed(0)} µs/tick`
+        : `no minds: plant steps ${st.ticks.toLocaleString('en')} · ${(st.commitMs / Math.max(1, st.ticks)).toFixed(1)} ms each`) +
+      `${torn ? ` · ${torn} torn reads` : ''}\n` +
       `eye at ${eye.height < 1000 ? `${eye.height.toFixed(0)} m` : `${(eye.height / 1000).toFixed(1)} km`}` +
       ` · ground: ${tiles.drawn} tiles drawn, ${tiles.built} built${tiles.wanted ? `, ${tiles.wanted} to build` : ''} (${land.built ? (land.buildMs / land.built).toFixed(0) : '–'} ms each on ${landThreads} threads)` +
       (storm === undefined ? '' : `\ndragon storm from ${clockText(storm * HOUR)}${view.frightened ? ` · ${view.frightened.toLocaleString('en')} running from it` : ''}`);
@@ -145,4 +121,6 @@ async function main(): Promise<void> {
   });
 }
 
-main().catch((e) => showError('The world could not start', e));
+window.addEventListener('error', (e) => showError('Something went wrong', e.error ?? e.message));
+window.addEventListener('unhandledrejection', (e) => showError('Something went wrong', e.reason));
+(hasOption('map') ? mapPage() : main()).catch((e) => showError('The world could not start', e));

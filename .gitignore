@@ -6,3 +6,4 @@ dist/
 /.gate-lock/
 /.cos/
 /worktrees/
+/out/

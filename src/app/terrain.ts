@@ -77,6 +77,7 @@ export class Terrain {
     g.setAttribute('position', new BufferAttribute(m.positions, 3));
     g.setAttribute('normal', new BufferAttribute(m.normals, 3));
     g.setAttribute('color', new BufferAttribute(m.colors, 3));
+    g.setAttribute('plants', new BufferAttribute(m.plants, 1));
     g.setIndex(this.index);
     const { x0, z0, size } = tileBounds(m.level, m.i, m.j);
     const lo = Math.max(0, m.min), hi = Math.max(0, m.max);
