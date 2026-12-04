@@ -15,23 +15,24 @@ const DRY = 2;
 export class WorldLand {
   readonly land: Land;
   readonly coast: Peninsula;
-  /** Where the neck leaves the peninsula (its z): north of it lie the neck and the mainland, drawn but not lived in. */
-  readonly neckStart: number;
+  /** Where the isthmus is crossed at its saddle (its z): north of it lie the rest of the isthmus and the mainland, drawn but not lived in. */
+  readonly saddleZ: number;
 
   constructor(readonly seed: number, readonly size = MAP_SIZE) {
     this.coast = peninsula(seed, { size, neck: 1_800, ridge: 1 });
     this.land = new Land(seed, WORLD_SHAPE, { outline: drawnOutline(seed, this.coast), hydro: WORLD_HYDRO, brooks: null });
-    this.neckStart = this.coast.neckLine[0]![1];
+    this.saddleZ = this.coast.saddle[1];
   }
 
   /**
-   * Whether (x, z) is dry land of the peninsula, inside the map: not the sea, the neck or the mainland beyond it.
+   * Whether (x, z) is dry land of the peninsula, inside the map: not the sea, nor the isthmus past its saddle or the
+   * mainland beyond it.
    * Read off the land's big shape (10 µs, where the full height takes 70): it differs from the height's coastline by
    * metres, and `DRY` keeps off the beach.
    */
   onPeninsula(x: number, z: number): boolean {
     const h = this.size / 2;
-    if (Math.abs(x) > h || Math.abs(z) > h || z < this.neckStart) return false;
+    if (Math.abs(x) > h || Math.abs(z) > h || z < this.saddleZ) return false;
     return this.land.skeleton.elevation(x, z) > DRY;
   }
 

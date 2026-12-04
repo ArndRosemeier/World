@@ -4,19 +4,9 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lineDistance } from '@futuremagic/land';
+import { alongLine, lineDistance } from '@futuremagic/land';
 import { buildTile, EDGES, MAP_SIZE, SIDE, TILE, tileBounds, tileIndex, VERTICES, worldLand } from '../src/land';
 import { genesis, THIRST } from '../src/sim';
-
-/** Points along the neck, from the peninsula to the mainland. */
-function alongNeck(line: readonly (readonly [number, number])[], n: number): [number, number][] {
-  const out: [number, number][] = [];
-  for (let k = 0; k <= n; k++) {
-    const t = k / n, [p, q] = t < 0.5 ? [line[0]!, line[1]!] : [line[1]!, line[2]!], f = t < 0.5 ? t * 2 : t * 2 - 1;
-    out.push([p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f]);
-  }
-  return out;
-}
 
 test('the peninsula: sea on three sides of the map, one neck to the mainland, a high saddle across it', () => {
   for (const seed of [1, 2]) {
@@ -30,14 +20,13 @@ test('the peninsula: sea on three sides of the map, one neck to the mainland, a 
       }
     }
     assert.equal(edgeLand, 0, `seed ${seed}: land on the map's edge away from the neck`);
-    // Neck and mainland are land, and lie north of where the neck leaves the peninsula: no place stands there.
-    let top = 0;
-    for (const [x, z] of alongNeck(w.coast.neckLine, 24)) {
+    // The isthmus is land all the way to the mainland; past its saddle no place stands.
+    for (const [x, z] of alongLine(w.coast.neckLine, 40)) {
       assert.ok(w.land.skeleton.elevation(x, z) > 0, `seed ${seed}: the neck is under water at (${x.toFixed(0)}, ${z.toFixed(0)})`);
-      top = Math.max(top, w.land.height(x, z));
-      if (z < w.neckStart) assert.equal(w.onPeninsula(x, z), false);
+      if (z < w.saddleZ) assert.equal(w.onPeninsula(x, z), false);
     }
-    assert.ok(top > 300, `seed ${seed}: the saddle rises only ${top.toFixed(0)} m`);
+    const saddle = w.land.height(w.coast.saddle[0], w.coast.saddle[1]);
+    assert.ok(saddle > 500, `seed ${seed}: the saddle rises only ${saddle.toFixed(0)} m`);
   }
 });
 

@@ -53,12 +53,12 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
 | world events | `src/sim/events.ts` `applyDragons`, `dragonStorm` | the testbed's dragons: everyone within the radius takes fright, runs, replans |
 | the testbed | `tools/sim/headless.ts` (`npm run testbed`) | per-layer costs, wall per day, slowest tick, deliberation wait; `--check` against docs/CHECKS.md |
 | a new world | `src/sim/genesis.ts` `genesis` | places in seeded clusters on the peninsula's dry land (per km² of it), springs within 200 m of a river or lake; agents in bands of ~25 on land that know the nearest place of each kind; a loud error if the land has no room |
-| the land of a seed | `src/land/world.ts` `worldLand` → `WorldLand` | one per seed and thread; `land` (its `height`, `biomeAt`, `hydro`), `onPeninsula` (dry, in the map, south of the neck: where the simulation lives), `byWater` |
+| the land of a seed | `src/land/world.ts` `worldLand` → `WorldLand` | one per seed and thread; `land` (its `height`, `biomeAt`, `hydro`), `onPeninsula` (dry, in the map, south of the isthmus's saddle `saddleZ`: where the simulation lives), `byWater` |
 | the land's shape | `src/land/shape.ts` `WORLD_SHAPE`, `WORLD_HYDRO` | `@futuremagic/land` data: biomes, landforms, kinds; drainage of 500 m cells, rivers from 15 km² |
-| the peninsula | `@futuremagic/land` `peninsula` (in `WorldLand`) | 24 km, neck 1.8 km wide with a ridge across it (saddle 460–1,280 m on seeds 1–5) |
+| the peninsula | `@futuremagic/land` `peninsula` (in `WorldLand`) | 24 km, after Banks Peninsula: a fractal coast, drowned valleys, an isthmus narrowing to 1.8 km at a lifted saddle (600–1,600 m on seeds 1–5; ledger row 16) |
 | the view's ground | `src/land/tile.ts` `buildTile`, `groundHeight` | quadtree over 131 km, 64×64 cells a tile, levels 0–8 (8 m cells); the full land within 18 km of the middle, the land's big shape alone past 24 km (no water traced out there); the sea drawn flat at 0, coloured by depth |
 | land workers | `src/host/land.ts` `LandWorkers`, `src/host/land.worker.ts` | up to 4 Web Workers build tiles in the order the view wants them |
-| the ground in the view | `src/app/terrain.ts` `Terrain` | picks tiles by distance (split within 2 sides), draws a parent until all four children are built, stitches a fine edge to a coarser neighbour; `drawnHeight` (markers, the eye) reads the finest tile built |
+| the ground in the view | `src/app/terrain.ts` `Terrain` | picks tiles by distance (split within 2 sides, levels 0–3 within 4: 125 m cells at the farthest eye), draws a parent until all four children are built, stitches a fine edge to a coarser neighbour; `drawnHeight` (markers, the eye) reads the finest tile built |
 | where an agent is | `src/sim/state.ts` `positionAt` | a leg (x0, z0, t0) → (x1, z1, t1) in closed form |
 | needs | `src/sim/needs.ts` `needLevel` | closed form from `needAt` and `needRate`; place kind = need index |
 | room at a place | `src/sim/state.ts` `hasRoom`, `stockAt` | capacity, and for consumed kinds the stock in closed form |
@@ -73,7 +73,7 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
 | the simulation worker | `src/host/sim.worker.ts`, started by `startWorld` (`src/host/web.ts`) | makes the world, thinks shard 0, commits, runs up to the view's target and sleeps |
 | view ↔ simulation | `src/host/link.ts` `Link` | shared block: the target time, the stats, a sequence counter (odd while a commit writes) for `readConsistent` |
 | the eye | `src/app/camera.ts` `EagleCamera` | zoom to the cursor from 4 m to 60 km (about 55 km across), pan by grabbing the ground (a ray marched over the drawn ground), turn and tilt; keeps above the ground |
-| what is drawn | `src/app/view.ts` `WorldView` | agents and places as instanced markers, sized by `markerScale` to stay a few pixels wide; dragons as a dart with a ring for their reach; agents running from one in red |
+| what is drawn | `src/app/view.ts` `WorldView` | agents and places as instanced markers, sized by `markerScale` to stay a few pixels wide (shrinking above 8 km, `farShrink`, so the land shows from far); dragons as a dart with a ring for their reach; agents running from one in red |
 | materials | `src/app/materials.ts` `KINDS` | every material is a Stage kind (warmed before the first frame) |
 | the page's error surface | `src/app/main.ts` `showError` | a panel over the view; uncaught errors and rejections land there |
 | time | `src/sim/time.ts` | `TICK` = 5 game s; 1x = 60 game s per real s |

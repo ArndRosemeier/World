@@ -16,7 +16,8 @@ export const WORLD_SHAPE: LandShape = {
   drama: 0.6,
   baseTemperature: 10,
   northCooling: 0.012,
-  islands: { cell: 6_000, chance: 0.3, radius: [350, 900], off: 2_000 },
+  // A few islands far out (the coast's own islets come with its roughness): rare, so they do not dot the sea evenly.
+  islands: { cell: 6_000, chance: 0.05, radius: [400, 1_100], off: 2_500 },
   biomes: [
     { id: 'fell', temperature: [-40, 4.5], moisture: [0, 1], elevation: [850, 9_000], landforms: { perKm2: 30, relief: 9, mix: { tor: 4, boulders: 4, scarp: 2, gully: 2 } } },
     { id: 'moor', temperature: [-40, 7], moisture: [0, 1], elevation: [450, 9_000], landforms: { perKm2: 40, relief: 7, mix: { knoll: 3, tor: 2, dell: 2, gully: 3, boulders: 2 } } },

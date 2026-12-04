@@ -1,6 +1,6 @@
 /**
  * The ground in the view: the land's tiles (src/land/tile.ts) as a quadtree, finer where the eye is near. Each frame
- * `update` picks the tiles to draw: a tile is split into its four children when the eye is within SPLIT of its sides
+ * `update` picks the tiles to draw: a tile is split into its four children when the eye is within `split` of its sides
  * and all four are built; until then it is drawn itself, so the ground never has a hole. Tiles still missing are asked
  * of the land workers, coarse ones first, near ones first. The open sea beyond the quadtree is a ring at sea level.
  *
@@ -12,8 +12,12 @@ import { EDGES, MAX_LEVEL, ROOT, SIDE, TILE, tileBounds, tileId, tileIndex, type
 import type { LandWorkers, TileAsk } from '../host/land';
 import { SEA, TERRAIN } from './materials';
 
-/** A tile is split when the eye is within this many of its sides (a cell then stays under about 8 pixels). */
-const SPLIT = 2;
+/**
+ * A tile is split when the eye is within this many of its sides: a cell then stays under about 8 pixels. Coarse tiles
+ * (level 3 and up, 16 km and more) split sooner, so even the farthest eye sees cells of 125 m (about 3 pixels) and a
+ * coast without steps; they are far out or cheap (beyond the lived land only the land's big shape is sampled).
+ */
+const split = (level: number): number => (level <= 3 ? 4 : 2);
 /** Tiles kept built at most; the longest unused go (the root never). */
 const KEEP = 500;
 
@@ -182,11 +186,11 @@ export class Terrain {
     return 0;
   }
 
-  /** Whether the eye is near enough to the tile to want it split: within SPLIT of its sides of its box. */
+  /** Whether the eye is near enough to the tile to want it split: within `split` of its sides of its box. */
   private near(t: Tile, eye: Vector3): boolean {
     const { x0, z0, size } = tileBounds(t.level, t.i, t.j);
     this.box.set(Math.max(x0 - eye.x, 0, eye.x - x0 - size), Math.max(t.min - eye.y, 0, eye.y - t.max), Math.max(z0 - eye.z, 0, eye.z - z0 - size));
-    return this.box.length() < size * SPLIT;
+    return this.box.length() < size * split(t.level);
   }
 
   /** The order tiles are built in: coarse before fine (no holes), near before far. */

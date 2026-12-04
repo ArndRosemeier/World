@@ -29,7 +29,16 @@ const DRAGON_ALTITUDE = 80;
  * metres up (a 50 degree view about 800 pixels tall sees about 0.00117 m per pixel per metre of height).
  */
 export function markerScale(height: number, size: number, pixels: number): number {
-  return Math.max(1, (height * 0.00117 * pixels) / size);
+  return Math.max(1, (height * 0.00117 * pixels * farShrink(height)) / size);
+}
+
+/**
+ * From high up the land is the picture: markers shrink from their full size at FULL_UP metres up to a third of it at
+ * 60 km (else 2,000 places and 10,000 people hide the peninsula from the farthest eye).
+ */
+const FULL_UP = 8_000;
+export function farShrink(height: number): number {
+  return height <= FULL_UP ? 1 : Math.max(1 / 3, (FULL_UP / height) ** 0.55);
 }
 
 export class WorldView {
