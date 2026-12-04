@@ -1,22 +1,25 @@
 /**
  * The plain 2D map (`?map`): the living land from straight above, painted from the fields (src/map/paint.ts, the
- * same picture the observatory draws), with the rivers, the places and the agents on top. Without agents (the
- * default here) the world has no minds and its fields run years in seconds (host/sim.worker.ts), so succession, fires
- * and the grazers' seasons can be watched.
+ * same picture the observatory draws), with the rivers, the animals, the places and the agents on top. Without agents
+ * (the default here) the world has no minds: its animals live tick by tick up to 100x, and faster it runs as history,
+ * years in seconds (host/sim.worker.ts), so succession, fires, the herds and the hunts can be watched.
+ *
+ * A click on an animal picks it: the panel says who it is and why its group is where it is (its plan's purpose, what
+ * the place offers, how safe it is), live, until it dies or another is picked.
  *
  * URL options: ?map&seed=1&agents=0&shards=4&from=Y (start Y years in: page.ts `startTime`)&speed=X (one of the speeds below, as a multiple of 1x)&layer=grazers.
- * Wheel: zoom · drag: pan · g: plants or grazers · space: pause · 0–4: speed.
+ * Wheel: zoom · drag: pan · click: an animal · g: plants or grazers · space: pause · 0–7: speed.
  */
 import type { MapGround } from '../host/link';
 import { startWorld, type World } from '../host/web';
 import { FIELD_CELL } from '../land/site';
 import { paintMap } from '../map/paint';
 import {
-  BROADLEAF, CONSUMED, DAY, fieldCensus, FLEE_SECONDS, GAME_SECONDS_PER_REAL_SECOND, GRASS, GUILD_NAMES, GUILDS, HEATH, PINE, positionAt,
-  stockAt, TICK, YEAR, yearsAt, yearText,
+  aliveAt, BROADLEAF, CAUSES, CHASE, CONSUMED, DAY, EMPTY, faunaCensus, FEMALE, fieldCensus, FLEE_SECONDS, GAME_SECONDS_PER_REAL_SECOND, GRASS, GUILD_NAMES, GUILDS, HEATH, NONE, PINE,
+  FEED, movingAt, OMNIVORE, positionAt, PURPOSES, SPECIES, stockAt, TICK, YEAR, yearsAt, yearText, type SimState,
 } from '../sim';
 import { FieldCopy } from './fields';
-import { $, clockText, hasOption, needIsolation, option, showError, speedButtons, startTime } from './page';
+import { $, clockText, hasOption, needIsolation, option, runText, showError, speedButtons, startTime } from './page';
 import { PLACE_COLOURS, PLACE_EMPTY_COLOUR } from './view';
 
 /** Pixels a field cell takes in the painted picture (it is scaled to the screen from there). */
@@ -24,21 +27,29 @@ const PAINT_SCALE = 3;
 
 interface Speed { readonly label: string; /** Game seconds a real second. */ readonly rate: number }
 const X = GAME_SECONDS_PER_REAL_SECOND;
-/** With minds the world ticks (up to 1000x, as in the 3D view); without, its fields run up to a year a second. */
+/**
+ * With minds the world ticks (up to 1000x, as in the 3D view); without, its animals live up to 100x and history runs
+ * on up to a year a second (host/link.ts `LIVING_UP_TO`).
+ */
 const SPEEDS_WITH_MINDS: readonly Speed[] = [0, 1, 10, 100, 1000].map((s) => ({ label: s === 0 ? 'pause' : `${s}x`, rate: s * X }));
-const SPEEDS_FIELDS: readonly Speed[] = [
-  { label: 'pause', rate: 0 }, { label: '1000x', rate: 1000 * X }, { label: 'a month a second', rate: 30 * DAY },
-  { label: 'a season a second', rate: YEAR / 4 }, { label: 'a year a second', rate: YEAR },
+const SPEEDS_WITHOUT_MINDS: readonly Speed[] = [
+  ...SPEEDS_WITH_MINDS, { label: 'a month a second', rate: 30 * DAY }, { label: 'a season a second', rate: YEAR / 4 }, { label: 'a year a second', rate: YEAR },
 ];
+/** Without minds the map opens at 1000x: the herds walking their day, a day in about a second and a half. */
+const OPEN_WITHOUT_MINDS = 4;
 
 const RIVER = '#4a83ab', AGENT = '#f3eee2', AGENT_FLEE = '#ff2a1f', EDGE = '#10141a';
+/** The legend's counts are made again this often, ms. */
+const LEGEND_MS = 500;
+/** Each kind's dot, in units of the smallest: hunters and bears bigger, so the few of them are seen among the herds. */
+const DOT = SPECIES.map((sp) => (sp.hunting ? 1.8 : sp.flies ? 0.9 : 1));
 
 export async function mapPage(): Promise<void> {
   needIsolation();
   const seed = option('seed', 1), agents = option('agents', 0), start = startTime(agents > 0);
   const shards = option('shards', Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)));
-  const speeds = agents > 0 ? SPEEDS_WITH_MINDS : SPEEDS_FIELDS;
-  let speedIndex = agents > 0 ? 1 : 3;
+  const speeds = agents > 0 ? SPEEDS_WITH_MINDS : SPEEDS_WITHOUT_MINDS;
+  let speedIndex = agents > 0 ? 1 : OPEN_WITHOUT_MINDS;
   if (hasOption('speed')) {
     const want = option('speed', 0) * X;
     speedIndex = speeds.findIndex((s) => s.rate === want);
@@ -46,7 +57,7 @@ export async function mapPage(): Promise<void> {
   }
 
   const canvas = $<HTMLCanvasElement>('view'), status = $('status');
-  $('help').textContent = 'wheel: zoom · drag: pan · g: plants or grazers · space: pause · 0–4: speed';
+  $('help').textContent = `wheel: zoom · drag: pan · click: an animal · g: plants or grazers · space: pause · 0–${speeds.length - 1}: speed`;
   status.textContent = 'Starting the world…';
   const world = await startWorld({ seed, agents, shards, map: true });
   world.failed.catch((e) => showError('The simulation stopped', e));
@@ -62,31 +73,30 @@ export async function mapPage(): Promise<void> {
   window.addEventListener('keydown', (e) => {
     if (e.key === ' ') { speedIndex = speedIndex === 0 ? 1 : 0; e.preventDefault(); }
     if (e.key === 'g') map.layer = map.layer === 'plants' ? 'grazers' : 'plants';
+    if (e.key === 'Escape') map.pick(-1);
     const n = Number(e.key);
     if (Number.isInteger(n) && n >= 0 && n < speeds.length) speedIndex = n;
   });
 
   // The display clock, as in the 3D view: it runs at the chosen speed but never ahead of the simulation.
   let shown = start, last = performance.now();
-  world.link.setTarget(shown);
+  world.link.setTarget(shown, speeds[speedIndex]!.rate);
   const frame = (): void => {
     const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     if (world.link.simT >= start) {
       const rate = speeds[speedIndex]!.rate;
       shown = Math.min(shown + rate * dt, world.link.simT);
-      world.link.setTarget(shown + Math.max(2 * TICK, rate * 0.25));
+      world.link.setTarget(shown + Math.max(2 * TICK, rate * 0.25), rate);
       status.textContent = '';
     } else status.textContent = `Growing the fields to ${yearText(start)}… (${yearText(world.link.simT)})`;
     lightSpeed(speedIndex);
     map.draw(shown);
-    const st = world.link.stats;
     $('hud').textContent =
-      `${yearText(shown)}${agents > 0 ? ` · ${clockText(shown)}` : ''}  ·  ${speeds[speedIndex]!.label}\n` +
+      `${yearText(shown)} · ${clockText(shown)}  ·  ${speeds[speedIndex]!.label}\n` +
       map.summary() +
-      (agents > 0
-        ? `\n${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places · ${shards} shards`
-        : `\nplant steps ${st.ticks.toLocaleString('en')} · ${(st.commitMs / Math.max(1, st.ticks)).toFixed(1)} ms each`) +
+      (agents > 0 ? `\n${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places` : '') +
+      `\n${runText(world.link.stats)} · ${shards} shards` +
       `\n${map.pointerText()}`;
     requestAnimationFrame(frame);
   };
@@ -111,6 +121,12 @@ class MapView {
   private cx = 0;
   private cz = 0;
   private pointer: { x: number; y: number } | null = null;
+  /** The animal picked (its slot and birth, so a slot given to another is seen), or -1. */
+  private picked = -1;
+  private pickedBorn = 0;
+  /** The legend's counts, made again every LEGEND_MS. */
+  private readonly counts: HTMLElement[] = [];
+  private countedAt = -Infinity;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly world: World, private readonly ground: MapGround) {
     const ctx = canvas.getContext('2d', { alpha: false });
@@ -133,6 +149,27 @@ class MapView {
     }
     this.fit();
     this.listen();
+    this.legend();
+  }
+
+  /** The kinds in their colours, with how many are alive (filled in by `draw`). */
+  private legend(): void {
+    const legend = $('legend');
+    legend.replaceChildren();
+    for (const sp of SPECIES) {
+      const name = document.createElement('span'), dot = document.createElement('i'), count = document.createElement('span');
+      dot.style.background = sp.colour;
+      name.append(dot, sp.name);
+      legend.append(name, count);
+      this.counts.push(count);
+    }
+    $('side').hidden = false;
+  }
+
+  /** Picks animal `i` for the panel (-1: none). */
+  pick(i: number): void {
+    this.picked = i;
+    this.pickedBorn = i >= 0 ? this.world.state.animals.born[i]! : 0;
   }
 
   /** The whole map in view. */
@@ -144,12 +181,17 @@ class MapView {
 
   private listen(): void {
     const c = this.canvas;
-    let drag: { x: number; y: number } | null = null;
-    c.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; c.setPointerCapture(e.pointerId); });
-    c.addEventListener('pointerup', (e) => { drag = null; c.releasePointerCapture(e.pointerId); });
+    let drag: { x: number; y: number } | null = null, moved = 0;
+    c.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; moved = 0; c.setPointerCapture(e.pointerId); });
+    c.addEventListener('pointerup', (e) => {
+      drag = null;
+      c.releasePointerCapture(e.pointerId);
+      if (moved < 4) this.pick(this.animalUnder(e.offsetX, e.offsetY));
+    });
     c.addEventListener('pointermove', (e) => {
       this.pointer = { x: e.offsetX, y: e.offsetY };
       if (!drag) return;
+      moved += Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y);
       this.cx -= (e.clientX - drag.x) * this.mpp; this.cz -= (e.clientY - drag.y) * this.mpp;
       drag = { x: e.clientX, y: e.clientY };
     });
@@ -168,6 +210,19 @@ class MapView {
     return [this.cx + (px - this.canvas.clientWidth / 2) * this.mpp, this.cz + (py - this.canvas.clientHeight / 2) * this.mpp];
   }
 
+  /** The living animal nearest the canvas point (px, py), within a few pixels, or -1. */
+  private animalUnder(px: number, py: number): number {
+    const [x, z] = this.toMap(px, py), st = this.world.state, A = st.animals, t = this.shownAt;
+    let best = -1, bd = (10 * this.mpp) ** 2;
+    for (let i = 0; i < st.animalSlots; i++) {
+      if (!aliveAt(A, i, t)) continue;
+      positionAt(st.bodies, i, t, this.pos);
+      const d = (this.pos[0]! - x) ** 2 + (this.pos[1]! - z) ** 2;
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+
   /** Paints the fields again when a plant step passed (FieldCopy) or the layer changed. */
   private repaint(t: number): void {
     if (!this.copy.refresh(t, this.layer !== this.paintedLayer)) return;
@@ -181,7 +236,11 @@ class MapView {
       `small grazers: ${(c.grazers / c.land).toFixed(2)} a hectare (most ${c.grazersPeak.toFixed(1)}) · grazing ${c.pressure.toFixed(2)} t/ha a year`;
   }
 
+  /** The game time last drawn. */
+  private shownAt = 0;
+
   draw(t: number): void {
+    this.shownAt = t;
     const c = this.canvas, dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
     if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
     this.repaint(t);
@@ -197,6 +256,7 @@ class MapView {
     ctx.strokeStyle = RIVER; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (const r of this.rivers) { ctx.lineWidth = Math.max(r.width, 1.1 * this.mpp); ctx.stroke(r.path); }
     const st = this.world.state;
+    this.drawAnimals(t);
     // Places as small squares, agents as dots, a few pixels wide however far out (places only matter to minds: a
     // world without them shows its land bare).
     const ps = Math.max(4 * this.mpp, 12), as = Math.max(2.2 * this.mpp, 3);
@@ -227,6 +287,64 @@ class MapView {
       });
     }
     this.scaleBar(h, dpr);
+  }
+
+  /**
+   * A dot per living animal in its kind's colour (a little smaller than an agent's; a hunter's bigger and outlined, a
+   * bird's round), the picked one ringed with a line to where its group goes today (and, a hunter's, to its prey); and
+   * the panel: the legend's counts, the picked one.
+   */
+  private drawAnimals(t: number): void {
+    const ctx = this.ctx, st = this.world.state, A = st.animals, unit = Math.max(2.2 * this.mpp, 3);
+    const paths = SPECIES.map(() => new Path2D());
+    this.world.link.readConsistent(() => {
+      for (let s = 0; s < paths.length; s++) paths[s] = new Path2D();
+      for (let i = 0; i < st.animalSlots; i++) {
+        if (!aliveAt(A, i, t)) continue;
+        const s = A.species[i]!;
+        positionAt(st.bodies, i, t, this.pos);
+        const size = unit * DOT[s]!, x = this.pos[0]!, z = this.pos[1]!;
+        if (SPECIES[s]!.flies) { paths[s]!.moveTo(x + size / 2, z); paths[s]!.arc(x, z, size / 2, 0, 2 * Math.PI); }
+        else paths[s]!.rect(x - size / 2, z - size / 2, size, size);
+      }
+    });
+    ctx.lineWidth = 0.6 * this.mpp;
+    ctx.strokeStyle = EDGE;
+    SPECIES.forEach((sp, s) => {
+      ctx.fillStyle = sp.colour;
+      ctx.fill(paths[s]!);
+      if (sp.hunting && sp.diet !== OMNIVORE) ctx.stroke(paths[s]!);
+    });
+    const i = this.picked;
+    if (i >= 0 && A.species[i] !== EMPTY && A.born[i] === this.pickedBorn) {
+      const g = A.group[i]!, G = st.groups, at = Math.min(t, A.diesAt[i]!);
+      positionAt(st.bodies, i, at, this.pos);
+      const x = this.pos[0]!, z = this.pos[1]!;
+      ctx.lineWidth = 1.5 * this.mpp;
+      ctx.strokeStyle = '#ffffff';
+      if (g >= 0 && A.diesAt[i]! > t) {
+        ctx.setLineDash([4 * this.mpp, 3 * this.mpp]);
+        ctx.beginPath(); ctx.moveTo(x, z); ctx.lineTo(G.x1[g]!, G.z1[g]!); ctx.stroke();
+        const prey = G.prey[g]!;
+        if (prey !== NONE && t < G.attackAt[g]! + CHASE) {
+          ctx.strokeStyle = '#ff5a3c';
+          positionAt(G, prey, Math.max(t, G.attackAt[g]!), this.pos);
+          ctx.beginPath(); ctx.moveTo(x, z); ctx.lineTo(this.pos[0]!, this.pos[1]!); ctx.stroke();
+        }
+        ctx.setLineDash([]);
+      }
+      ctx.strokeStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(x, z, 7 * this.mpp, 0, 2 * Math.PI); ctx.stroke();
+    }
+    const now = performance.now();
+    if (now - this.countedAt > LEGEND_MS) {
+      this.countedAt = now;
+      const census = faunaCensus(st, t);
+      census.alive.forEach((n, s) => { this.counts[s]!.textContent = n.toLocaleString('en'); });
+    }
+    const text = i < 0 ? '' : animalText(st, i, this.pickedBorn, t);
+    const panel = $('inspect');
+    if (panel.textContent !== text) panel.textContent = text;
   }
 
   /** A bar of a round length in the lower left. */
@@ -261,3 +379,40 @@ class MapView {
       (burnt >= 0 && burnt < 30 ? ` · burnt ${burnt < 1 ? 'this year' : `${Math.floor(burnt)} years ago`}` : '');
   }
 }
+
+/** What the panel says of animal `i` (born at `born`) at game time `t`: who it is, and why its group is where it is. */
+function animalText(st: SimState, i: number, born: number, t: number): string {
+  const A = st.animals, G = st.groups, s = A.species[i]!;
+  if (s === EMPTY || A.born[i] !== born) return 'The animal picked is gone (its remains are no longer counted).\nClick another.';
+  const sp = SPECIES[s]!, g = A.group[i]!, age = (Math.min(t, A.diesAt[i]!) - A.born[i]!) / YEAR;
+  const lines = [`${sp.name[0]!.toUpperCase()}${sp.name.slice(1)}, ${A.sex[i] === FEMALE ? 'female' : 'male'}, ${ageText(age)} · condition ${pct(A.condition[i]!)}`];
+  if (A.diesAt[i]! <= t) {
+    lines.push(`Died ${clockText(A.diesAt[i]!)}: ${CAUSES[A.cause[i]!]}.`);
+    return lines.join('\n');
+  }
+  if (g < 0) return lines.join('\n');
+  const n = G.count[g]!;
+  lines.push(`${n === 1 ? 'On its own' : `Its ${sp.groupName}: ${n}`} · ${PURPOSES[G.purpose[g]!]}`);
+  if (sp.territory > 0) lines.push(G.settled[g] ? 'It holds its ground.' : 'It has no ground of its own yet: it wanders.');
+  const moving = movingAt(G, g, t);
+  lines.push(`Why: what it eats there ${pct(G.whyFood[g]!)} of its need · safe ${pct(G.whySafe[g]!)} · ${G.whyMoved[g]! < 50 ? 'it stays today' : `${km(G.whyMoved[g]!)} today${moving ? ', on its way' : t < G.t0[g]! ? `, setting off ${clockText(G.t0[g]!)}` : ''}`}`);
+  lines.push(`Fed today ${pct(G.fed[g]!)}${sp.hunting && sp.diet !== OMNIVORE ? ` · meat in store ${G.food[g]!.toFixed(0)} kg` : ''}`);
+  const prey = G.prey[g]!, ta = G.attackAt[g]!;
+  if (prey !== NONE) {
+    const ps = SPECIES[G.species[prey]!], what = ps ? `a ${ps.name} ${ps.groupName}` : 'prey';
+    if (sp.scavenges) lines.push(`To the kill of ${what}, for the scraps.`);
+    else if (G.victim[g] === NONE) lines.push(`After ${what}.`);
+    else if (t < ta) lines.push(`After ${what}: it attacks at ${clockText(ta).replace(/^Day \d+, /, '')}.`);
+    else if (t < ta + CHASE) lines.push(`It attacks ${what}…`);
+    else if (t < ta + FEED) lines.push(G.kill[g] === 1 ? `It killed one of ${what}: feeding.` : `It attacked ${what}; they got away.`);
+  }
+  if (G.hunter[g]! !== NONE && t >= G.alarmAt[g]! && t < G.alarmAt[g]! + CHASE) {
+    const hs = SPECIES[G.species[G.hunter[g]!]!];
+    lines.push(`Attacked${hs ? ` by ${hs.name}` : ''}: running.`);
+  }
+  return lines.join('\n');
+}
+
+const pct = (v: number): string => `${Math.round(100 * v)}%`;
+const km = (m: number): string => (m < 1_000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1_000).toFixed(1)} km`);
+const ageText = (years: number): string => (years < 1 ? `${Math.max(0, Math.round(years * 12))} months` : `${Math.floor(years)} year${Math.floor(years) === 1 ? '' : 's'}`);

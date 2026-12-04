@@ -15,15 +15,15 @@ import { DASH, Intents, PAUSE, STROLL } from './intents';
 import { inDen, DEAD, GRAZING, RESTING } from './fauna';
 import { agentRandom, SALT, saltedSeed } from './random';
 import { CREPUSCULAR, NOCTURNAL, SPECIES, type Species } from './species';
-import { EMPTY, NONE, positionAt, type SimState } from './state';
+import { EMPTY, movingAt, NONE, positionAt, type SimState } from './state';
 import { DAY, HOUR, TICK, yearsAt } from './time';
 
 /** How long the hunters chase, and the hunted run, game seconds. */
-const CHASE = 90;
+export const CHASE = 90;
 /** How often a chaser looks again where its quarry is, game seconds. */
 const AIM = 8;
 /** How long after a kill the hunters stay by the carcass, game seconds. */
-const FEED = 6 * HOUR;
+export const FEED = 6 * HOUR;
 
 /** Whether a kind is about (grazing, hunting) at hour `h` of the day; otherwise it rests. */
 export function activeAt(sp: Species, h: number): boolean {
@@ -102,13 +102,13 @@ export class Beasts {
     // Choice: keep with the group; graze or rest.
     const day = Math.floor(tau / DAY), hour = (tau - day * DAY) / HOUR;
     const fy = yearsAt(tau) % 1;
-    const spot = this.spot(i, day, sp.spread);
-    const moving = tau >= G.t0[g]! && tau < G.t1[g]!;
+    const spot = this.placeInGroup(i, day, sp.spread);
+    const moving = movingAt(G, g, tau);
     const away = Math.hypot(pos[0]! - mid[0]!, pos[1]! - mid[1]!);
     if (moving) {
-      // With the group: towards where its middle will be in five minutes.
+      // With the group: towards where its middle will be in five minutes (a bird flies with its flock).
       positionAt(G, g, Math.min(G.t1[g]!, tau + 300), tgt);
-      out.push(id, away > 400 ? DASH : STROLL, tgt[0]! + spot[0]!, tgt[1]! + spot[1]!, tau);
+      out.push(id, sp.flies || away > 400 ? DASH : STROLL, tgt[0]! + spot[0]!, tgt[1]! + spot[1]!, tau);
       return;
     }
     if (away > Math.max(4 * sp.spread, 200)) {
@@ -130,7 +130,7 @@ export class Beasts {
   }
 
   /** Its place in the group for the day: an offset from the middle, within the kind's spread. */
-  private spot(i: number, day: number, spread: number): [number, number] {
+  private placeInGroup(i: number, day: number, spread: number): [number, number] {
     const a = 2 * Math.PI * agentRandom(this.seed, i, -1 - day, 0), r = spread * Math.sqrt(agentRandom(this.seed, i, -1 - day, 1));
     return [r * Math.cos(a), r * Math.sin(a)];
   }

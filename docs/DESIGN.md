@@ -106,3 +106,35 @@ behind the clock slows instead of minds getting dumber. Caps: ~150 relations, a 
 - Not yet: trees as 3D models near the eye (@futuremagic/vegetation's models, drawn instanced); the crowns on the
   ground stand in for them at every height.
 - Next is M3, the first animals.
+
+## M3 status
+
+- Done: fifteen kinds from the start (Arnd: *"The pack should have a lot. I think its better to have variety right
+  from the start."*, *"What about birds?"*; ledger row 21), as data (`src/sim/species.ts`): red and roe deer, moose,
+  wild boar, chamois, wild horse, bison; wolves, brown bears, lynx, red foxes; greylag geese, mallards, pheasants,
+  carrion crows. One set of rules for all (`src/sim/fauna.ts`); the hares and rabbits stay in the fields (M2).
+- Done: the animals' lives as one step a game day (`faunaDay`), the same in the living world and in history:
+  plant-eaters share what the fields offer with the kinds that eat the same food and take it off the fields; hunters
+  live on meat in store and the small grazers; condition follows feeding; deaths by age, mishap, hunger and hunters
+  when a risk drawn at birth runs out; births in each kind's season; herds split and join, the young of packs and
+  solitary kinds leave, territorial kinds hold ground; wanderers come over the neck in the open season when a kind
+  is nearly gone. The layers: a herd or pack plans as one each day (where the food is good and the hunters few; a
+  hunt: which herd, when, who is singled out, whether it gets away); each body chooses (keep with the group, graze,
+  rest at its hours) and reflexes (run from the hunters, chase, feed at the kill) in the living ticks (`beasts.ts`,
+  in the shards with the minds). About 1 s a game year for all of them.
+- Done: M3's gate, "living and history runs agree" (ledger row 23): the day's step never reads where the bodies
+  stand, and the tests run it both ways and compare the fields, the animals and their groups day by day
+  (test/fauna.test.ts); a copy of the world goes on exactly like the original (nothing of the animals is kept outside
+  the state); a year's births, deaths, arrivals and kills add up.
+- Done: "a headless 50-year run shows stable populations": the observatory runs 50 years of fields and animals and
+  checks them (ledger row 24): every kind alive in at least 90 % of the summers from year 10, every kind of 100 or
+  more within a third and three times its mean and without drift; seeds 1–8 pass (the rarest: wolves and lynx, a
+  handful each, as on 200 km² of real land). In CI, a job of its own.
+- Done: history mode in the browser (ledger row 25): a world without minds lives tick by tick up to 100x and runs as
+  history above it (a day in about 10 ms); the 2D map draws every animal in its kind's colour, with a legend, and a
+  click on one tells who it is and why its group is where it is (its plan, what the place offers, how safe it is, a
+  hunt and its end); the 3D view draws a block of each kind's size and colour, turned the way it goes, birds in the
+  air when they fly.
+- Not yet: the library's animal models near the eye (WildMesh3D from the private PrivateAssets repo, with a licence
+  note in the built game, never in this repository); farm animals come with the settlements (ledger row 22).
+- Next is M4, the first people.

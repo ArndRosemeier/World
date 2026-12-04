@@ -27,8 +27,22 @@ jobs:
         run: node tools/guards/budget.mjs 55 70 -- npm test
       - name: The cognition testbed (10,000 agents, two days, a dragon storm, budgets checked)
         run: node tools/guards/budget.mjs 60 120 -- npm run testbed
-      - name: The observatory (a century of the fields on four seeds, M2's gate)
-        run: node tools/guards/budget.mjs 60 120 -- npm run observe -- --seeds 1-4 --years 100 --check
+
+  observatory:
+    name: The observatory
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Fifty years of the fields and the animals on four seeds (M2's and M3's gates)
+        run: node tools/guards/budget.mjs 60 120 -- npm run observe -- --seeds 1-4 --years 50 --check
 
   build:
     name: Build
@@ -48,10 +62,10 @@ jobs:
 
   # The one status that says CI passed.
   check:
-    needs: [test, build]
+    needs: [test, build, observatory]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: All jobs passed
-        run: test "${{ needs.test.result }}" = success && test "${{ needs.build.result }}" = success
+        run: test "${{ needs.test.result }}" = success && test "${{ needs.build.result }}" = success && test "${{ needs.observatory.result }}" = success

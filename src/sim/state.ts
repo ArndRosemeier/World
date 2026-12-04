@@ -194,6 +194,12 @@ export const ANIMAL = {
   condition: 'f32',
   /** When it last gave birth, years (`yearsAt`); −1000 never. */
   lastBirth: 'f32',
+  /**
+   * Its death's threshold, an exponential draw made at its birth, and the risk of death it has run since (its daily
+   * deaths-per-year rates over 365, summed): it dies on the day the risk passes the threshold (fauna.ts `lives`).
+   */
+  fate: 'f64',
+  hazard: 'f64',
 } as const;
 
 /**
@@ -402,6 +408,23 @@ export function rewake(m: MindColumns, due: ArrayLike<number>, i: number): void 
 export interface Legs {
   readonly x0: ArrayLike<number>; readonly z0: ArrayLike<number>; readonly t0: ArrayLike<number>;
   readonly x1: ArrayLike<number>; readonly z1: ArrayLike<number>; readonly t1: ArrayLike<number>;
+}
+
+/** A table's writable legs (`setLeg`). */
+export interface LegColumns {
+  readonly x0: Float64Array; readonly z0: Float64Array; readonly t0: Float64Array;
+  readonly x1: Float64Array; readonly z1: Float64Array; readonly t1: Float64Array;
+}
+
+/** Sets row `i`'s leg: from (x0, z0) at `t0` to (x1, z1) at `t1` (standing still when the ends are the same). The one writing of a leg. */
+export function setLeg(a: LegColumns, i: number, x0: number, z0: number, t0: number, x1: number, z1: number, t1: number): void {
+  a.x0[i] = x0; a.z0[i] = z0; a.t0[i] = t0;
+  a.x1[i] = x1; a.z1[i] = z1; a.t1[i] = t1;
+}
+
+/** Whether row `i` is on its way at time `t` (between its leg's start and end; standing still otherwise). */
+export function movingAt(a: Legs, i: number, t: number): boolean {
+  return t >= a.t0[i]! && t < a.t1[i]!;
 }
 
 /** Where row `i` of a table of legs (an agent, a body, a group's middle) is at time `t`, into `out` ([x, z]). The one reading of a leg. */

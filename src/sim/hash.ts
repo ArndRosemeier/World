@@ -6,35 +6,27 @@
 import { hash32 } from '@futuremagic/core';
 import type { SimState } from './state';
 
-function words(buffer: ArrayBufferLike, h: number): number {
-  const w = new Uint32Array(buffer);
-  for (let i = 0; i < w.length; i++) h = Math.imul(h ^ w[i]!, 0x01000193);
-  return hash32(h);
+/** FNV-1a over every 32-bit word of the tables, mixed per table, as 8 hex digits. */
+function hashOf(tables: readonly ArrayBufferLike[]): string {
+  let h = 0x811c9dc5;
+  for (const buffer of tables) {
+    const w = new Uint32Array(buffer);
+    for (let i = 0; i < w.length; i++) h = Math.imul(h ^ w[i]!, 0x01000193);
+    h = hash32(h);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
 }
 
 /** The hash of the state, as 8 hex digits. */
 export function stateHash(state: SimState): string {
-  let h = 0x811c9dc5;
-  h = words(state.shared.agents, h);
-  h = words(state.shared.places, h);
-  h = words(state.shared.clock, h);
-  h = words(state.shared.minds, h);
-  h = words(state.shared.dragons, h);
-  h = words(state.shared.field, h);
-  h = words(state.shared.animals, h);
-  h = words(state.shared.bodies, h);
-  h = words(state.shared.groups, h);
-  return (h >>> 0).toString(16).padStart(8, '0');
+  const s = state.shared;
+  return hashOf([s.agents, s.places, s.clock, s.minds, s.dragons, s.field, s.animals, s.bodies, s.groups]);
 }
 
 /**
  * The hash of the world's life alone: the fields, the animals' lives and their groups, not where the bodies stand nor
- * any mind. A living run and a history run of the same days must agree on it (the M3 gate, tools/agree).
+ * any mind. A living run and a history run of the same days must agree on it (the M3 gate: test/fauna.test.ts).
  */
 export function lifeHash(state: SimState): string {
-  let h = 0x811c9dc5;
-  h = words(state.shared.field, h);
-  h = words(state.shared.animals, h);
-  h = words(state.shared.groups, h);
-  return (h >>> 0).toString(16).padStart(8, '0');
+  return hashOf([state.shared.field, state.shared.animals, state.shared.groups]);
 }

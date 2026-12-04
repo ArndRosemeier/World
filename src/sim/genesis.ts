@@ -10,7 +10,7 @@ import { DAY, HOUR } from './time';
 import { befriend } from './mind/memory';
 import { faunaDay, emptyFaunaStats, placeBodies, populate, slotsFor } from './fauna';
 import { plantFields } from './plants';
-import { IDLE, mutable, NONE, ownMind, placeDistance2, RELATIONS, rewake, SimState, TRAITS, WANDER } from './state';
+import { IDLE, mutable, NONE, ownMind, placeDistance2, RELATIONS, rewake, setLeg, SimState, TRAITS, WANDER } from './state';
 
 export { MAP_SIZE };
 
@@ -121,7 +121,7 @@ export function genesis(o: GenesisOptions): SimState {
       const r = 150 * Math.sqrt(roll()), ang = 2 * Math.PI * roll();
       if (land.onPeninsula(bx + r * Math.cos(ang), bz + r * Math.sin(ang))) { x = bx + r * Math.cos(ang); z = bz + r * Math.sin(ang); break; }
     }
-    a.x0[i] = x; a.z0[i] = z; a.t0[i] = 0; a.x1[i] = x; a.z1[i] = z; a.t1[i] = 0;
+    setLeg(a, i, x, z, 0, x, z, 0);
     a.due[i] = 600 * roll();
     a.mode[i] = IDLE; a.act[i] = WANDER; a.target[i] = NONE; a.refused[i] = NONE; a.thinks[i] = 0;
     a.band[i] = Math.floor(i / BAND);

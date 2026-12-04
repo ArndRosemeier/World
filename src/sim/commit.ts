@@ -15,7 +15,7 @@ import { deliver, MEM_MET_NEED, MEM_REFUSED, remember } from './mind/memory';
 import { MEET_SECONDS, NEEDS } from './needs';
 import { SALT, agentRandom } from './random';
 import { SPECIES } from './species';
-import { ACT, CONSUMED, DELIBERATION_UNITS, hasRoom, IDLE, mutable, NONE, ownMind, positionAt, rewake, stockAt, TRAVEL, WANDER, type SimState } from './state';
+import { ACT, CONSUMED, DELIBERATION_UNITS, hasRoom, IDLE, mutable, NONE, ownMind, positionAt, rewake, setLeg, stockAt, TRAVEL, WANDER, type SimState } from './state';
 import { DAY, TICK } from './time';
 
 /** Deliberation units (state.ts DELIBERATION_UNITS) a plan costs, and a plan with a reflection. */
@@ -215,18 +215,17 @@ function moveAnimal(state: SimState, i: number, kind: number, a: number, b: numb
   B.thinks[i] = B.thinks[i]! + 1;
   positionAt(B, i, tau, pos);
   const x = pos[0]!, z = pos[1]!;
-  B.x0[i] = x; B.z0[i] = z; B.t0[i] = tau;
   switch (kind) {
     case STROLL:
     case DASH: {
       const sp = SPECIES[state.animals.species[i]!]!, speed = kind === DASH ? sp.run : sp.walk;
-      B.x1[i] = a; B.z1[i] = b; B.t1[i] = tau + Math.hypot(a - x, b - z) / speed;
+      setLeg(B, i, x, z, tau, a, b, tau + Math.hypot(a - x, b - z) / speed);
       B.due[i] = Math.max(B.t1[i]!, tau + 1);
       B.mode[i] = kind === DASH ? RUNNING : WALKING;
       break;
     }
     case PAUSE:
-      B.x1[i] = x; B.z1[i] = z; B.t1[i] = tau;
+      setLeg(B, i, x, z, tau, x, z, tau);
       B.due[i] = tau + a;
       B.mode[i] = b;
       break;
@@ -279,14 +278,12 @@ function release(state: SimState, i: number): void {
 /** A leg from (x0, z0) at `t` to (x1, z1) at the agent's speed; it thinks again on arrival. */
 function walk(a: ReturnType<typeof mutable>['agents'], i: number, x0: number, z0: number, x1: number, z1: number, t: number): void {
   const d = Math.sqrt((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0));
-  a.x0[i] = x0; a.z0[i] = z0; a.t0[i] = t;
-  a.x1[i] = x1; a.z1[i] = z1; a.t1[i] = t + d / a.speed[i]!;
+  setLeg(a, i, x0, z0, t, x1, z1, t + d / a.speed[i]!);
   a.due[i] = a.t1[i]!;
 }
 
 /** Standing at (x, z) from `t`; it thinks again at once (callers set a later `due`). */
 function stay(a: ReturnType<typeof mutable>['agents'], i: number, x: number, z: number, t: number): void {
-  a.x0[i] = x; a.z0[i] = z; a.t0[i] = t;
-  a.x1[i] = x; a.z1[i] = z; a.t1[i] = t;
+  setLeg(a, i, x, z, t, x, z, t);
   a.due[i] = t;
 }

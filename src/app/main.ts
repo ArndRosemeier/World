@@ -14,7 +14,7 @@ import { EagleCamera } from './camera';
 import { FieldTint } from './fields';
 import { mapPage } from './map';
 import { KINDS, standInAttribute } from './materials';
-import { $, clockText, hasOption, needIsolation, option, showError, speedButtons, startTime } from './page';
+import { $, clockText, hasOption, needIsolation, option, runText, showError, speedButtons, startTime } from './page';
 import { Terrain } from './terrain';
 import { WorldView } from './view';
 
@@ -86,7 +86,7 @@ async function main(): Promise<void> {
 
   let shown = start, last = performance.now(), fps = 60, actual = 0, torn = 0;
   status.textContent = '';
-  world.link.setTarget(start);
+  world.link.setTarget(start, SPEEDS[speedIndex]! * GAME_SECONDS_PER_REAL_SECOND);
   renderer.setAnimationLoop(() => {
     const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000);
     last = now;
@@ -97,7 +97,7 @@ async function main(): Promise<void> {
       actual += ((next - shown) / Math.max(dt, 1e-3) / GAME_SECONDS_PER_REAL_SECOND - actual) * 0.05;
       shown = next;
       // Ask for a little more than is shown, so the next frames find it ready.
-      world.link.setTarget(shown + Math.max(2 * TICK, speed * GAME_SECONDS_PER_REAL_SECOND * 0.25));
+      world.link.setTarget(shown + Math.max(2 * TICK, speed * GAME_SECONDS_PER_REAL_SECOND * 0.25), speed * GAME_SECONDS_PER_REAL_SECOND);
       status.textContent = '';
     } else status.textContent = `Growing the fields to ${yearText(start)}… (${yearText(world.link.simT)})`;
     ground.update(eye.camera.position);
@@ -108,10 +108,8 @@ async function main(): Promise<void> {
     const st = world.link.stats, tiles = ground.counts;
     $('hud').textContent =
       `${yearText(shown)} · ${clockText(shown)}  ·  ${speed === 0 ? 'paused' : `${speed}x`}${speed > 0 && actual < speed * 0.9 ? ` (running at ${actual.toFixed(actual < 10 ? 1 : 0)}x: the simulation is behind)` : ''}\n` +
-      `${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places · ${shards} shards · ${fps.toFixed(0)} fps\n` +
-      (agents > 0 || storm !== undefined
-        ? `ticks ${st.ticks.toLocaleString('en')} · think ${(st.thinkMs / Math.max(1, st.ticks) * 1000).toFixed(0)} µs/tick · commit ${(st.commitMs / Math.max(1, st.ticks) * 1000).toFixed(0)} µs/tick`
-        : `no minds: plant steps ${st.ticks.toLocaleString('en')} · ${(st.commitMs / Math.max(1, st.ticks)).toFixed(1)} ms each`) +
+      `${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places · ${view.animalsShown.toLocaleString('en')} animals · ${shards} shards · ${fps.toFixed(0)} fps\n` +
+      runText(st) +
       `${torn ? ` · ${torn} torn reads` : ''}\n` +
       `eye at ${eye.height < 1000 ? `${eye.height.toFixed(0)} m` : `${(eye.height / 1000).toFixed(1)} km`}` +
       ` · ground: ${tiles.drawn} tiles drawn, ${tiles.built} built${tiles.wanted ? `, ${tiles.wanted} to build` : ''} (${land.built ? (land.buildMs / land.built).toFixed(0) : '–'} ms each on ${landThreads} threads)` +

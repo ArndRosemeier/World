@@ -111,16 +111,17 @@ test('woods advance at their edge, and slower where grazers keep the seedlings d
 });
 
 test('history without minds grows the same fields as the commit, and refuses a world with minds', () => {
+  // The fields alone (eleven living days of animals cost seconds; living and history with animals: fauna.test.ts).
   const until = 2 * PLANT_STEP + DAY;
-  const ticked = genesis({ seed: 1, agents: 0 });
+  const ticked = genesis({ seed: 1, agents: 0, animals: false });
   new Sim(ticked, new LocalPool(ticked)).runUntil(until);
-  const passed = genesis({ seed: 1, agents: 0 }), stats = emptyStats();
+  const passed = genesis({ seed: 1, agents: 0, animals: false }), stats = emptyStats();
   passTime(passed, until, stats);
   passTime(passed, until, stats);
   assert.equal(passed.field.cover.length, ticked.field.cover.length);
   const a = new Uint32Array(passed.shared.field), b = new Uint32Array(ticked.shared.field);
   assert.ok(a.every((v, i) => v === b[i]), 'the same fields');
   assert.ok(passed.t <= until && passed.t >= until - PLANT_STEP);
-  assert.notEqual(stateHash(passed), stateHash(genesis({ seed: 1, agents: 0 })), 'the fields grew');
+  assert.notEqual(stateHash(passed), stateHash(genesis({ seed: 1, agents: 0, animals: false })), 'the fields grew');
   assert.throws(() => passTime(genesis({ seed: 1, agents: 10 }), until, stats), /history without minds/);
 });

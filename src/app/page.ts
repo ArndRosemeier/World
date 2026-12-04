@@ -49,6 +49,14 @@ export function startTime(minds: boolean): number {
   return from * YEAR;
 }
 
+/** What the simulation's run costs, for the HUD: ticks living (`Link.stats`), or days of history. */
+export function runText(st: { thinkMs: number; commitMs: number; ticks: number; living: boolean }): string {
+  const n = Math.max(1, st.ticks);
+  return st.living
+    ? `living: ticks ${st.ticks.toLocaleString('en')} · think ${((st.thinkMs / n) * 1000).toFixed(0)} µs/tick · commit ${((st.commitMs / n) * 1000).toFixed(0)} µs/tick`
+    : `history: ${st.ticks.toLocaleString('en')} days · ${(st.commitMs / n).toFixed(1)} ms each`;
+}
+
 /** "Day 3, 14:05" for a game time. */
 export function clockText(t: number): string {
   const day = Math.floor(t / DAY) + 1, s = t - (day - 1) * DAY;

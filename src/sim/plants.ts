@@ -168,7 +168,17 @@ export function forageAt(field: { readonly cover: ArrayLike<number>; readonly ea
 
 /** The ground layer's standing forage in cell `k` at time of year `f`, t/ha, before grazing (`forageAt` takes off what was eaten). */
 export function standingForage(cover: ArrayLike<number>, k: number, f: number): number {
-  return (cover[k * GUILDS + GRASS]! * GUILD[GRASS]!.mass * 0.8 + cover[k * GUILDS + HEATH]! * GUILD[HEATH]!.mass * 0.08) * (0.4 + 0.6 * greenAt(f));
+  return standingAt(cover, k, forageSeason(f));
+}
+
+/** How much of the ground layer's summer forage stands at time of year `f` (winter's dead grass feeds less). */
+export function forageSeason(f: number): number {
+  return 0.4 + 0.6 * greenAt(f);
+}
+
+/** `standingForage` with the season's factor (`forageSeason`) made once, for loops over many cells. */
+export function standingAt(cover: ArrayLike<number>, k: number, season: number): number {
+  return (cover[k * GUILDS + GRASS]! * GUILD[GRASS]!.mass * 0.8 + cover[k * GUILDS + HEATH]! * GUILD[HEATH]!.mass * 0.08) * season;
 }
 
 /** How well a cell suits the small grazers, 0..1: open grassy ground, not deep in the woods, drier rather than waterlogged. */
@@ -251,7 +261,6 @@ export function growFields(state: SimState, step: number, y0: number, dt: number
 
   const eaten = f.eaten, pressure = f.pressure, grazers = f.grazers, wet = f.wet, land = f.land;
   const green = 0.4 + 0.6 * greenAt(fMid), grassForage = GUILD[GRASS]!.mass * 0.8 * green, heathForage = GUILD[HEATH]!.mass * 0.08 * green;
-  const T0 = performance.now();
   // The small grazers eat (what they eat is gone until it grows back), breed and die.
   for (let c = 0; c < cells.length; c++) {
     const k = cells[c]!, b = k * GUILDS, H = oldG[k]!;
@@ -267,7 +276,6 @@ export function growFields(state: SimState, step: number, y0: number, dt: number
     const deaths = (DEATHS * (2 - h) + (DEATHS * H) / CROWD + STARVE * (1 - fed)) * dt;
     next[k] = H * expm(BIRTHS * breed * fed - deaths) + ARRIVE * h * dt;
   }
-  const T1 = performance.now();
   // ... and spread to the neighbours (from where they were at the step's end, on land only).
   for (let c = 0; c < cells.length; c++) {
     const k = cells[c]!, i = k % n, j = (k - i) / n, H = next[k]!;
@@ -279,7 +287,6 @@ export function growFields(state: SimState, step: number, y0: number, dt: number
     grazers[k] = H + (sum / 4 - H) * move;
   }
 
-  const T2 = performance.now();
   // The plants grow into the room the others leave them, and seed into what is free (from the 3 x 3 cells round it,
   // as they were, and from afar).
   const near = sc.near, X = sc.x, rate = sc.rate, seedling = sc.seedling;
@@ -317,10 +324,8 @@ export function growFields(state: SimState, step: number, y0: number, dt: number
     eaten[k] = eaten[k]! * regrow;
   }
 
-  const T3 = performance.now();
   fires(state, f, sc, step, y0, dt, dry, stats);
   gaps(state, f, sc, step, dt, stats);
-  const T4 = performance.now(); PROF[0]+=T1-T0; PROF[1]+=T2-T1; PROF[2]+=T3-T2; PROF[3]+=T4-T3; PROF[4]++;
 }
 
 /** e^z: Padé's (2, 2) form near 0 (within 5e-5 of it up to |z| = ½, a few multiplications), `Math.exp` beyond. */
@@ -498,4 +503,3 @@ export function yearsAtStep(s: number): number {
   return s / STEPS_A_YEAR + YEAR_START;
 }
 
-export const PROF = [0,0,0,0,0];
