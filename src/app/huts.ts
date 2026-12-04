@@ -20,9 +20,8 @@ import { BufferAttribute, BufferGeometry, Color, Group, Matrix4, type Mesh } fro
 import { hutSpot, PEOPLES, siteStandsAt, type SimState } from '../sim';
 import type { Ground } from './camera';
 import { BUILDING_LOOKS, TURF_LOOK } from './looks';
-import { SURFACE } from './materials';
+import { SURFACE_TABLES } from './materials';
 import { NearEye } from './nearEye';
-import { SurfaceDraw } from './surface/mesh';
 
 /** How each people builds a house with the settlement package (all but the elves, whose flets are their own). */
 interface House {
@@ -206,7 +205,7 @@ export class HutModels {
     g.setAttribute('color', new BufferAttribute(col, 3));
     g.setAttribute('look', new BufferAttribute(look, 1));
     g.setIndex(new BufferAttribute(m.index, 1));
-    const draw = new SurfaceDraw([{ geometry: g, twoSided: true }], 1, SURFACE.make());
+    const draw = SURFACE_TABLES.draw([{ geometry: g, twoSided: true }], 1);
     draw.set(0, new Matrix4().makeTranslation(origin[0]!, origin[1]!, origin[2]!));
     return draw.mesh;
   }

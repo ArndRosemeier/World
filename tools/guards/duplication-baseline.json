@@ -32,6 +32,14 @@
     "reason": "Unrelated jobs under one verb: the land package places landforms on the map; HutModels.place puts the huts near the eye as models. Nothing to share."
   },
   {
+    "key": "same name: stage/surface/looks.ts#add + stage/surface/tables.ts#add",
+    "reason": "Two tables of the shared surface (@futuremagic/stage): a look row by name, an albedo layer by name. Different bodies; add is the table verb. Not World's code."
+  },
+  {
+    "key": "same name: stage/surface/mesh.ts#send + stage/surface/tables.ts#send",
+    "reason": "The surface's one verb for 'upload what changed to the GPU', on the instance buffer and on the growing textures (@futuremagic/stage). Different bodies. Not World's code."
+  },
+  {
     "key": "same name: world/app/figures.ts#place + world/app/huts.ts#place",
     "reason": "Both pick what is near the eye through the one seam for it (app/nearEye.ts NearEye.gather); what each then places differs: pooled crowd figures per kind while a kind has room (figures.ts), per-site meshes built one a frame and swapped in when ready (huts.ts)."
   },

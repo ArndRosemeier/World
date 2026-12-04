@@ -3,12 +3,11 @@
  * The bench's other way (bench/shaders.ts): one material per look, as games build them today (a registry kind each,
  * MasterWorld src/render/materials.ts): the look's numbers written into its own node graph, a standard material
  * unless it needs clear coat or sheen, an alpha test only where it cuts. Its pattern layers are the surface's
- * (surface/patterns.ts), each compiled in for its look alone.
+ * (@futuremagic/stage `patternMask`), each compiled in for its look alone.
  */
 import { float, mix, normalWorld, positionGeometry, texture, uv, vec3 } from 'three/tsl';
 import { Color, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, type DataArrayTexture, type Material } from 'three/webgpu';
-import { srgbToLinear, type Look } from '../surface/looks';
-import { patternMask } from '../surface/patterns';
+import { patternMask, srgbToLinear, type Look } from '@futuremagic/stage';
 
 const rgb = (hex: string) => vec3(...srgbToLinear(hex));
 

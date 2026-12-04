@@ -4,22 +4,18 @@
  *
  * - The ground: the land's tiles and the open sea beyond them, coloured per vertex, the living fields and their
  *   woods laid over the soil.
- * - The surface: every solid thing (markers, huts, and later trees, people and animals), one shader whatever it
- *   is: what a thing looks like is a row of the look table (looks.ts), where it stands an instance (surface/mesh.ts).
+ * - The surface (@futuremagic/stage `Surface`): every solid thing (markers, huts, and later trees, people and
+ *   animals), one shader whatever it is: what a thing looks like is a row of the look table (looks.ts), where it
+ *   stands an instance (`SurfaceDraw`).
  *
  * The people near the eye are Actors' crowd figures, drawn with Actors' own material (figures.ts), one shader for all
  * of them, until Actors draws through the surface.
  */
-import { Kinds } from '@futuremagic/stage';
+import { Kinds, INSTANCE_ATTRIBUTES, Surface, SURFACE_ATTRIBUTES } from '@futuremagic/stage';
 import { woodsFromAfar } from '@futuremagic/vegetation/node';
 import { attribute, cameraPosition, cameraViewMatrix, clamp, float, max, mix, normalize, normalWorld, positionWorld, texture, uniform, vec4, vertexColor } from 'three/tsl';
 import { BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, MeshStandardNodeMaterial, RGBAFormat, SRGBColorSpace, UnsignedByteType } from 'three/webgpu';
 import { FIELD_CELL, MAP_SIZE } from '../land';
-import { LOOKS } from './looks';
-import { BoneTable } from './surface/bones';
-import { INSTANCE_ATTRIBUTES, SURFACE_ATTRIBUTES } from './surface/mesh';
-import { surfaceMaterial } from './surface/surface';
-import { albedoArray } from './surface/textures';
 
 const NO_SHADOW = { cast: false, receive: false } as const;
 
@@ -75,13 +71,11 @@ export const GROUND = KINDS.define('ground', ['position', 'normal', 'color', 'pl
   return m;
 }, NO_SHADOW);
 
-/** The bone table the surface's skinned things pose from (none in the view yet: every instance is rigid, row 0). */
-export const BONES = new BoneTable();
-/** The albedo array's pictures are painted from this seed (the same for every world: they are materials, not land). */
-const ALBEDO_SEED = 1;
+/** The view's surface: its look table (looks.ts adds the rows), albedo array, pose atlas and palette. */
+export const SURFACE_TABLES = new Surface();
 
 /**
- * The surface: every solid thing (surface/surface.ts). Built when its first mesh is added (`late`: a stand-in of the
- * warm-up would have none of its instance attributes, and so be another shader).
+ * The surface's kind. Built when its first mesh is added (`late`: a stand-in of the warm-up would have none of its
+ * instance attributes, and so be another shader).
  */
-export const SURFACE = KINDS.define('surface', [...SURFACE_ATTRIBUTES, ...INSTANCE_ATTRIBUTES], () => surfaceMaterial(LOOKS.texture, BONES.texture, albedoArray(ALBEDO_SEED)), NO_SHADOW, true);
+export const SURFACE = KINDS.define('surface', [...SURFACE_ATTRIBUTES, ...INSTANCE_ATTRIBUTES], () => SURFACE_TABLES.material, NO_SHADOW, true);

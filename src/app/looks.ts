@@ -3,10 +3,10 @@
  * docs/SHADERS.md), and what it looks like is a row here. A new look is a new row (`LOOKS.add`), never a new material.
  */
 import { BUILDING_MAT_COUNT, BuildingMat } from '@futuremagic/settlement';
-import { LookTable } from './surface/looks';
+import { SURFACE_TABLES } from './materials';
 
 /** The view's look table: the rows the surface shader reads. */
-export const LOOKS = new LookTable();
+export const LOOKS = SURFACE_TABLES.looks;
 
 /** Markers (agents, places, animals and people far off, dragons): plain, coloured per instance. */
 export const MARKER_LOOK = LOOKS.add({ name: 'marker', color: '#ffffff', roughness: 0.7 });
