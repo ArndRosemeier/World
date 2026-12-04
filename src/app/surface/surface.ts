@@ -8,7 +8,7 @@
  *
  * Clear coat and sheen are always on (their amounts come from the table, 0 for most looks), so they never fork it.
  */
-import { attribute, Break, float, Fn, If, int, ivec2, Loop, mat3, mat4, max, mix, normalLocal, normalWorld, positionLocal, round, texture, textureLoad, transformNormal, varyingProperty, vec3, vec4 } from 'three/tsl';
+import { attribute, Break, cos, float, Fn, If, int, ivec2, Loop, mat3, mat4, max, mix, normalLocal, normalWorld, positionLocal, round, sin, texture, textureLoad, time, transformNormal, varyingProperty, vec3, vec4 } from 'three/tsl';
 import { MeshPhysicalNodeMaterial, type DataArrayTexture, type DataTexture } from 'three/webgpu';
 import { OP, PATTERNS, type Op } from './looks';
 import { patternMask } from './patterns';
@@ -40,6 +40,12 @@ export function surfaceMaterial(looks: DataTexture, bones: DataTexture, albedo: 
     const I = mat4(attribute('iM0', 'vec4'), attribute('iM1', 'vec4'), attribute('iM2', 'vec4'), attribute('iM3', 'vec4')).toVar();
     const local = S.mul(vec4(positionLocal, 1)).xyz.toVar();
     point.assign(local);
+    // The wind (the look's sway times the vertex's weight: 0 at a trunk's foot, 1 at a twig's tip): sideways, growing
+    // with the height over the thing's origin, its phase from where the thing stands so no two sway together. A look
+    // that does not sway has 0 and stays where it is.
+    const sway = textureLoad(looks, ivec2(int(2), int(round(attribute('look', 'float'))))).w.mul(attribute('sway', 'float'));
+    const at = attribute('iM3', 'vec4'), phase = at.x.mul(0.37).add(at.z.mul(0.23)), bend = max(local.y, 0).mul(sway).mul(0.04);
+    local.addAssign(vec3(sin(time.mul(1.3).add(phase)), 0, cos(time.mul(0.9).add(phase.mul(1.3))).mul(0.7)).mul(bend));
     normalLocal.assign(transformNormal(transformNormal(normalLocal, mat3(S)), mat3(I)));
     return I.mul(vec4(local, 1)).xyz;
   })();

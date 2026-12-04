@@ -21,7 +21,8 @@
     "gate": "bash scripts/gate.sh",
     "shot": "node tools/shot/shot.mjs",
     "observe": "node --import tsx tools/observatory/observe.ts",
-    "bench:shaders": "node tools/shot/bench.mjs"
+    "bench:shaders": "node tools/shot/bench.mjs",
+    "check:shaders": "node tools/shot/shaders.mjs"
   },
   "dependencies": {
     "@actors/core": "https://github.com/ArndRosemeier/Actors/releases/download/v0.39.3/actors-core-0.39.3.tgz",

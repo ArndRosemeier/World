@@ -6,15 +6,12 @@
  *
  * SwiftShader on Vulkan in the cloud (as shot.mjs); BENCH_GPU=1 uses the machine's own GPU (a desktop).
  */
-import { chromium } from 'playwright';
 import fs from 'node:fs';
+import { openBrowser } from './browser.mjs';
 
 const base = process.argv[2] ?? 'http://localhost:5300';
 const out = process.argv[3] ?? 'shots/bench';
-const SWIFTSHADER_WEBGPU = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-angle=vulkan', '--enable-unsafe-swiftshader'];
-const GPU = ['--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit'];
-
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.BENCH_GPU ? GPU : SWIFTSHADER_WEBGPU, headless: !process.env.BENCH_GPU || undefined });
+const browser = await openBrowser(Boolean(process.env.BENCH_GPU));
 fs.mkdirSync(out, { recursive: true });
 let result = null;
 let failed = false;
