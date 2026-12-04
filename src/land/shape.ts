@@ -34,15 +34,21 @@ export const WORLD_SHAPE: LandShape = {
     { id: 'scarp', shape: 'scarp', size: [150, 420], width: [14, 28], height: [5, 12], rock: 0.5 },
     { id: 'boulders', shape: 'boulders', size: [30, 90], height: [0, 0], rock: 1 },
   ],
+  // Stretches of 5 km: the peninsula holds a mix of them (the land's default, 11 km, gives it one or two).
+  kindCell: 5_000,
   kinds: [
-    { id: 'open', share: 0.7 },
-    { id: 'downs', share: 0.3, swell: { height: 30, size: 1_200 }, bare: 0.99 },
+    { id: 'open', share: 0.45 },
+    { id: 'downs', share: 0.2, swell: { height: 30, size: 1_200 }, bare: 0.99 },
+    // Mesa country (Arnd: "dramatic mesa … maybe a mix"): flat-topped plateaus hundreds of metres high, sheer walls
+    // in two steps, canyons between, a few ramps of fallen rock up.
+    { id: 'mesa', share: 0.35, mesa: { height: [150, 450], cover: 0.45, size: 4_000, steep: [3, 5], passes: 0.15, climbable: 0.3, tiers: 2 } },
   ],
 };
 
 /**
- * Drainage for a small world: cells of 500 m, a river from 15 km² of catchment (MasterWorld's 2 km cells and 120 km²
- * drain whole continents; on a 24 km peninsula they leave none). Tiles of 32 km with 16 km of margin: the peninsula lies
- * in the four round the origin, traced in about half a second.
+ * Drainage for a small world: cells of 500 m, a river from 4 km² of catchment (MasterWorld's 2 km cells and 120 km²
+ * drain whole continents; on a 24 km peninsula they leave none, and with its drowned valleys every few kilometres 15 km²
+ * left one seed no river or lake at all). Tiles of 32 km with 16 km of margin: the peninsula lies in the four round the
+ * origin, traced in about half a second.
  */
-export const WORLD_HYDRO: HydroOptions = { cell: 500, core: 64, margin: 32, minArea: 15 };
+export const WORLD_HYDRO: HydroOptions = { cell: 500, core: 64, margin: 32, minArea: 4 };

@@ -75,7 +75,9 @@ behind the clock slows instead of minds getting dumber. Caps: ~150 relations, a 
 - Done: the peninsula in World (`src/land`): 24 km, about 180–220 km² of land shaped after Banks Peninsula (Arnd,
   2026-12-04; ledger row 16): a fractal coast with islets, drowned valleys and two long harbours, hills and mountains up
   to 0.9–1.8 km, rivers and lakes, a few islands far out, and an isthmus narrowing to 1.8 km at a saddle of
-  600–1,600 m (seeds 1–5). The simulation lives south of the saddle; the mainland beyond is drawn, not lived in.
+  600–1,600 m (seeds 1–5). Mesa country is a third of the mix (Arnd: "dramatic mesa … maybe a mix"; ledger row 17):
+  plateaus of 150–450 m with banded sandstone walls. The simulation lives south of the saddle; the mainland beyond is
+  drawn, not lived in.
 - Done: places on dry land, springs by rivers and lakes, bands on land (`genesis`).
 - Done: the ground in the view, from the whole 55 km down to 8 m cells, built by land workers in the background;
   the sea drawn by depth; the eye zooms to 60 km and stands on the ground.
