@@ -161,8 +161,92 @@ export const FIELD = {
   eaten: 'f32',
   /** How hard the ground is grazed, t of forage per hectare and year (smoothed over weeks): what checks heath and tree seedlings. */
   pressure: 'f32',
+  /** Forage the big herbivores browsed off the trees and scrub since the last plant step, t/ha (fauna.ts; plants.ts folds it into `pressure`). */
+  browse: 'f32',
+  /** Height of the ground, m (static: the animals' habitats). */
+  height: 'f32',
   /** 1: dry land in the map, where the fields live. */
   land: 'u8',
+} as const;
+
+/** A free slot of the animals or the groups. */
+export const EMPTY = 255;
+
+/**
+ * An animal's life (fauna.ts): its kind, its group, when it was born and when it dies, how well fed it is. Written
+ * only by the fauna's day step (in the commit and in history), the same in a living run and a history run.
+ * Mutate only via commit.ts and its world systems (fauna.ts) and genesis.ts.
+ */
+export const ANIMAL = {
+  /** Its kind (species.ts `SPECIES`), or EMPTY for a free slot. */
+  species: 'u8',
+  /** 0 female, 1 male. */
+  sex: 'u8',
+  /** Why it died (fauna.ts `CAUSES`), 0 while it lives. */
+  cause: 'u8',
+  /** The group it belongs to (GROUP). */
+  group: 'i32',
+  /** Game time of its birth (before 0 for those the world began with). */
+  born: 'f64',
+  /** Game time it dies (Infinity while no death is drawn for it): a death is drawn at a day's start for that day. */
+  diesAt: 'f64',
+  /** How well fed, 0 starving … 1 in good flesh. */
+  condition: 'f32',
+  /** When it last gave birth, years (`yearsAt`); −1000 never. */
+  lastBirth: 'f32',
+  /**
+   * Its death's threshold, an exponential draw made at its birth, and the risk of death it has run since (its daily
+   * deaths-per-year rates over 365, summed): it dies on the day the risk passes the threshold (fauna.ts `lives`).
+   */
+  fate: 'f64',
+  hazard: 'f64',
+} as const;
+
+/**
+ * An animal's body in the living world (beasts.ts): where it is as a leg in closed form (as an agent's), when it
+ * thinks next, what it is doing. Only the living ticks keep it; history places the bodies with their groups
+ * (fauna.ts `placeBodies`). Nothing in the animals' lives reads it, so a living run and a history run agree.
+ * Mutate only via commit.ts and genesis.ts.
+ */
+export const BODY = {
+  x0: 'f64', z0: 'f64', t0: 'f64',
+  x1: 'f64', z1: 'f64', t1: 'f64',
+  due: 'f64',
+  /** What it is doing (beasts.ts `WALKING` …). */
+  mode: 'u8',
+  /** Intents applied so far: its random stream in the living world. */
+  thinks: 'u32',
+} as const;
+
+/**
+ * A herd, pack or family: it plans as one (fauna.ts). Its middle moves on one leg a day, in closed form; today's hunt
+ * and why it went where it went are kept for the living members and the inspector.
+ * Mutate only via commit.ts and its world systems (fauna.ts) and genesis.ts.
+ */
+export const GROUP = {
+  /** Its kind, or EMPTY for a free slot. */
+  species: 'u8',
+  /** What today's plan is for (fauna.ts `PURPOSES`). */
+  purpose: 'u8',
+  /** 1 once a territorial group holds its ground (species.ts `territory`); it breeds only then. */
+  settled: 'u8',
+  /** Members alive at the day's start (and born since). */
+  count: 'u16',
+  /** The middle's leg for the day. */
+  x0: 'f64', z0: 'f64', t0: 'f64',
+  x1: 'f64', z1: 'f64', t1: 'f64',
+  /** A hunter's meat in store, kg. */
+  food: 'f32',
+  /** How well it fed today, 0..1 (its share of what it needs). */
+  fed: 'f32',
+  /** Today's plan: what the place it chose offers in food (share of need), how safe it is (0..1), and how far it went (m). */
+  whyFood: 'f32', whySafe: 'f32', whyMoved: 'f32',
+  /** When it was last attacked, where, and by which group. */
+  alarmAt: 'f64', alarmX: 'f32', alarmZ: 'f32', hunter: 'i32',
+  /** Today's hunt (a hunter's): the group it attacks, the one it singles out, when, and how it ended (1 killed, 2 got away). */
+  prey: 'i32', victim: 'i32', attackAt: 'f64', kill: 'u8',
+  /** When it formed. */
+  founded: 'f64',
 } as const;
 
 /** Whether each place kind is used up by meeting its need (food is; a spring and a shelter are not). */
@@ -184,6 +268,13 @@ export interface SharedState {
   readonly minds: ArrayBufferLike;
   readonly dragons: ArrayBufferLike;
   readonly field: ArrayBufferLike;
+  /** Slots for animals and groups (fauna.ts `slotsFor`), and where wanderers come in over the neck (x, z). */
+  readonly animalSlots: number;
+  readonly groupSlots: number;
+  readonly entry: readonly [number, number];
+  readonly animals: ArrayBufferLike;
+  readonly bodies: ArrayBufferLike;
+  readonly groups: ArrayBufferLike;
 }
 
 /** The writable public tables (commit and genesis only). */
@@ -193,6 +284,9 @@ export interface PublicColumns {
   clock: Columns<typeof CLOCK>;
   dragons: Columns<typeof DRAGON>;
   field: Columns<typeof FIELD>;
+  animals: Columns<typeof ANIMAL>;
+  bodies: Columns<typeof BODY>;
+  groups: Columns<typeof GROUP>;
 }
 export type MindColumns = Columns<typeof MIND>;
 
@@ -210,6 +304,11 @@ export class SimState {
   readonly clock: Frozen<typeof CLOCK>;
   readonly dragons: Frozen<typeof DRAGON>;
   readonly field: Frozen<typeof FIELD>;
+  readonly animals: Frozen<typeof ANIMAL>;
+  readonly bodies: Frozen<typeof BODY>;
+  readonly groups: Frozen<typeof GROUP>;
+  readonly animalSlots: number;
+  readonly groupSlots: number;
   readonly fieldSide: number;
   /** Side of a field's cell, metres. */
   readonly fieldCell: number;
@@ -230,7 +329,12 @@ export class SimState {
       clock: columns(CLOCK, shared.clock, 1),
       dragons: columns(DRAGON, shared.dragons, shared.dragonCount),
       field: columns(FIELD, shared.field, shared.fieldSide * shared.fieldSide),
+      animals: columns(ANIMAL, shared.animals, shared.animalSlots),
+      bodies: columns(BODY, shared.bodies, shared.animalSlots),
+      groups: columns(GROUP, shared.groups, shared.groupSlots),
     };
+    this.animalSlots = shared.animalSlots;
+    this.groupSlots = shared.groupSlots;
     MUTABLE.set(this, m);
     const minds = columns(MIND, shared.minds, shared.agentCount);
     MINDS.set(this, minds);
@@ -239,20 +343,34 @@ export class SimState {
     this.clock = m.clock;
     this.dragons = m.dragons;
     this.field = m.field;
+    this.animals = m.animals;
+    this.bodies = m.bodies;
+    this.groups = m.groups;
     this.minds = minds;
   }
 
-  /** A new, zeroed state. `shared`: in SharedArrayBuffers, for worker threads. */
-  static allocate(seed: number, size: number, agentCount: number, placeCount: number, dragonCount: number, fieldSide: number, shared: boolean): SimState {
-    return new SimState({
-      seed, size, agentCount, placeCount, dragonCount, fieldSide,
-      agents: allocateTable(AGENT, agentCount, shared),
-      places: allocateTable(PLACE, placeCount, shared),
+  /** A new, zeroed state (every animal and group slot free). `shared`: in SharedArrayBuffers, for worker threads. */
+  static allocate(o: { seed: number; size: number; agents: number; places: number; dragons: number; fieldSide: number; animalSlots: number; groupSlots: number; entry: readonly [number, number] }, shared: boolean): SimState {
+    const state = new SimState({
+      seed: o.seed, size: o.size, agentCount: o.agents, placeCount: o.places, dragonCount: o.dragons, fieldSide: o.fieldSide,
+      animalSlots: o.animalSlots, groupSlots: o.groupSlots, entry: o.entry,
+      agents: allocateTable(AGENT, o.agents, shared),
+      places: allocateTable(PLACE, o.places, shared),
       clock: allocateTable(CLOCK, 1, shared),
-      minds: allocateTable(MIND, agentCount, shared),
-      dragons: allocateTable(DRAGON, dragonCount, shared),
-      field: allocateTable(FIELD, fieldSide * fieldSide, shared),
+      minds: allocateTable(MIND, o.agents, shared),
+      dragons: allocateTable(DRAGON, o.dragons, shared),
+      field: allocateTable(FIELD, o.fieldSide * o.fieldSide, shared),
+      animals: allocateTable(ANIMAL, o.animalSlots, shared),
+      bodies: allocateTable(BODY, o.animalSlots, shared),
+      groups: allocateTable(GROUP, o.groupSlots, shared),
     });
+    const m = MUTABLE.get(state)!;
+    m.animals.species.fill(EMPTY);
+    m.animals.group.fill(NONE);
+    m.animals.diesAt.fill(Infinity);
+    m.bodies.due.fill(Infinity);
+    m.groups.species.fill(EMPTY);
+    return state;
   }
 
   /** Game time of the next tick's start. */
@@ -286,8 +404,31 @@ export function rewake(m: MindColumns, due: ArrayLike<number>, i: number): void 
   m.wake[i] = w;
 }
 
-/** Where agent `i` is at time `t`, written into `out` ([x, z]). The one reading of a leg. */
-export function positionAt(a: Frozen<typeof AGENT>, i: number, t: number, out: Float64Array | number[]): void {
+/** Anything that moves on straight legs in closed form: agents, animals' bodies, groups' middles. */
+export interface Legs {
+  readonly x0: ArrayLike<number>; readonly z0: ArrayLike<number>; readonly t0: ArrayLike<number>;
+  readonly x1: ArrayLike<number>; readonly z1: ArrayLike<number>; readonly t1: ArrayLike<number>;
+}
+
+/** A table's writable legs (`setLeg`). */
+export interface LegColumns {
+  readonly x0: Float64Array; readonly z0: Float64Array; readonly t0: Float64Array;
+  readonly x1: Float64Array; readonly z1: Float64Array; readonly t1: Float64Array;
+}
+
+/** Sets row `i`'s leg: from (x0, z0) at `t0` to (x1, z1) at `t1` (standing still when the ends are the same). The one writing of a leg. */
+export function setLeg(a: LegColumns, i: number, x0: number, z0: number, t0: number, x1: number, z1: number, t1: number): void {
+  a.x0[i] = x0; a.z0[i] = z0; a.t0[i] = t0;
+  a.x1[i] = x1; a.z1[i] = z1; a.t1[i] = t1;
+}
+
+/** Whether row `i` is on its way at time `t` (between its leg's start and end; standing still otherwise). */
+export function movingAt(a: Legs, i: number, t: number): boolean {
+  return t >= a.t0[i]! && t < a.t1[i]!;
+}
+
+/** Where row `i` of a table of legs (an agent, a body, a group's middle) is at time `t`, into `out` ([x, z]). The one reading of a leg. */
+export function positionAt(a: Legs, i: number, t: number, out: Float64Array | number[]): void {
   const t0 = a.t0[i]!, t1 = a.t1[i]!;
   if (t <= t0 || t1 <= t0) { out[0] = a.x0[i]!; out[1] = a.z0[i]!; return; }
   if (t >= t1) { out[0] = a.x1[i]!; out[1] = a.z1[i]!; return; }

@@ -18,7 +18,7 @@ function row(): { site: Site; state: SimState } {
     temperature: fill(9), moisture: fill(0.6), soil: fill(1), exposure: fill(0), coast: fill(1_000),
     land: Uint8Array.from({ length: N }, (_, k) => (k % n > LAKE ? 1 : 0)), lake: Uint8Array.from({ length: N }, (_, k) => (k % n === LAKE ? 1 : 0)),
   };
-  const state = SimState.allocate(1, site.size, 0, 0, 0, n, false), f: Columns<typeof FIELD> = mutable(state).field;
+  const state = SimState.allocate({ seed: 1, size: site.size, agents: 0, places: 0, dragons: 0, fieldSide: n, animalSlots: 0, groupSlots: 0, entry: [0, 0] }, false), f: Columns<typeof FIELD> = mutable(state).field;
   for (let k = 0; k < N; k++) {
     const i = k % n;
     f.land[k] = site.land[k]!; f.burnt[k] = i === BURNT ? 0.3 : -1_000;

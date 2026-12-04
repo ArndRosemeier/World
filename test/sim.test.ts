@@ -6,8 +6,9 @@ import {
 } from '../src/sim';
 import { allocateTable, columns, tableBytes } from '../src/sim/table';
 
+/** A world of people alone (the animals' invariants are fauna.test.ts's), run for `until`. */
 function world(seed = 1, agents = 3_000, until = DAY / 2): SimState {
-  const state = genesis({ seed, agents });
+  const state = genesis({ seed, agents, animals: false });
   new Sim(state, new LocalPool(state)).runUntil(until);
   return state;
 }

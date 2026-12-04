@@ -1,15 +1,23 @@
 /**
  * The link between the view and the simulation worker: one small shared block. The view says how far the simulation
- * should run (`target`); the worker runs ticks up to it and reports what it costs. A sequence counter, odd while a
- * commit writes, lets the view read the agents without a torn leg (`readConsistent`).
+ * should run (`target`) and how fast it shows it; the worker runs up to it and reports what it costs. A sequence
+ * counter, odd while a commit writes, lets the view read the agents without a torn leg (`readConsistent`).
+ *
+ * A world without minds runs living (tick by tick, the animals' bodies each thinking) up to `LIVING_UP_TO`, and as
+ * history above it (day by day, the bodies following their groups): docs/DESIGN.md, "1x … full minds to about a day
+ * per 10–15 s, faster is history". Both give the same animals (test/fauna.test.ts), so the view may switch any time.
  */
 import type { River } from '@futuremagic/land';
 import type { Site } from '../land/site';
 import type { SharedState } from '../sim/state';
 import { newBuffer } from '../sim/table';
+import { GAME_SECONDS_PER_REAL_SECOND } from '../sim/time';
+
+/** The fastest a world without minds runs living, game seconds a real second (100x: a game day in about 14 s). */
+export const LIVING_UP_TO = 100 * GAME_SECONDS_PER_REAL_SECOND;
 
 // Float64 slots.
-const TARGET = 0, SIM_T = 1, THINK_MS = 2, COMMIT_MS = 3, TICKS = 4, INTENTS = 5;
+const TARGET = 0, SIM_T = 1, THINK_MS = 2, COMMIT_MS = 3, TICKS = 4, INTENTS = 5, RATE = 6, LIVING = 7;
 const F64 = 8;
 // Int32 slots, after the Float64 ones.
 const SEQ = 0, WAKE = 1;
@@ -63,9 +71,10 @@ export class Link {
 
   // The view's side.
 
-  /** Asks the worker to simulate up to game time `t` (and wakes it). */
-  setTarget(t: number): void {
+  /** Asks the worker to simulate up to game time `t`, to be shown at `rate` game seconds a real second (and wakes it). */
+  setTarget(t: number, rate: number): void {
     this.f[TARGET] = t;
+    this.f[RATE] = rate;
     Atomics.add(this.i, WAKE, 1);
     Atomics.notify(this.i, WAKE);
   }
@@ -89,6 +98,9 @@ export class Link {
 
   get target(): number { return this.f[TARGET]!; }
 
+  /** Whether a world without minds runs living now (the view shows it at `LIVING_UP_TO` or slower). */
+  get living(): boolean { return this.f[RATE]! <= LIVING_UP_TO; }
+
   /** Sleeps until the view moves the target, or `ms` pass. */
   sleep(ms: number): void {
     Atomics.wait(this.i, WAKE, Atomics.load(this.i, WAKE), ms);
@@ -97,14 +109,15 @@ export class Link {
   beginCommit(): void { Atomics.add(this.i, SEQ, 1); }
   endCommit(): void { Atomics.add(this.i, SEQ, 1); }
 
-  report(simT: number, thinkMs: number, commitMs: number, ticks: number, intents: number): void {
-    this.f[SIM_T] = simT; this.f[THINK_MS] = thinkMs; this.f[COMMIT_MS] = commitMs; this.f[TICKS] = ticks; this.f[INTENTS] = intents;
+  /** What the run reached and cost; `living`: ticks (else `ticks` counts the days of history). */
+  report(simT: number, thinkMs: number, commitMs: number, ticks: number, intents: number, living = true): void {
+    this.f[SIM_T] = simT; this.f[THINK_MS] = thinkMs; this.f[COMMIT_MS] = commitMs; this.f[TICKS] = ticks; this.f[INTENTS] = intents; this.f[LIVING] = living ? 1 : 0;
   }
 
   // Both.
 
   get simT(): number { return this.f[SIM_T]!; }
-  get stats(): { thinkMs: number; commitMs: number; ticks: number; intents: number } {
-    return { thinkMs: this.f[THINK_MS]!, commitMs: this.f[COMMIT_MS]!, ticks: this.f[TICKS]!, intents: this.f[INTENTS]! };
+  get stats(): { thinkMs: number; commitMs: number; ticks: number; intents: number; living: boolean } {
+    return { thinkMs: this.f[THINK_MS]!, commitMs: this.f[COMMIT_MS]!, ticks: this.f[TICKS]!, intents: this.f[INTENTS]!, living: this.f[LIVING] === 1 };
   }
 }
