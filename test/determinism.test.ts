@@ -5,8 +5,9 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { nodePool } from '../src/host/node';
-import { DAY, dragonStorm, genesis, HOUR, LocalPool, MAP_SIZE, PLANT_STEP, Sim, stateHash, type ThinkPool } from '../src/sim';
+import { DAY, dragonStorm, genesis, HOUR, LAYERS, LocalPool, MAP_SIZE, PLANT_STEP, Sim, stateHash, type ThinkPool } from '../src/sim';
 
 const AGENTS = 2_000;
 
@@ -42,6 +43,27 @@ test('thinking on worker threads gives the same world as thinking on one thread'
   const local = await run(7, (s) => new LocalPool(s), until);
   const threaded = await run(7, (s) => nodePool(s, 3), until, true);
   assert.equal(threaded, local);
+});
+
+test('a thinker thread thinks a tick once, even when its wake-up comes late', async () => {
+  // The main thread can be paused between moving the tick on and waking the threads (a loaded machine). A thread that
+  // already thought that tick and went to sleep then gets the late wake-up; it must sleep on, not think the tick
+  // again: a second think once counted as another thread's, and the commit took that thread's intents from the tick
+  // before (World PR 20). Here the late wake-up is sent by hand, between ticks, and the threads' layer counts show
+  // whether anyone thought.
+  const state = genesis({ seed: 7, agents: AGENTS, shared: true });
+  const pool = await nodePool(state, 3);
+  try {
+    pool.think();
+    const before = Array.from(pool.layerStats().subarray(0, LAYERS.length));
+    assert.ok(before.some((n) => n > 0), 'the first tick has thinkers');
+    await sleep(200); // the threads spin a few tens of microseconds, then sleep on the epoch
+    pool.lateWakeForTests();
+    await sleep(200);
+    assert.deepEqual(Array.from(pool.layerStats().subarray(0, LAYERS.length)), before, 'no thread thought again');
+  } finally {
+    pool.dispose();
+  }
 });
 
 test('a world cut into steps reaches the same state as one run straight through', async () => {

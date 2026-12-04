@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.003",
+    "date": "2026-12-04",
+    "changes": [
+      "The same seed gives the same world again however busy the computer is: when the simulation's threads were slowed down, one of them could think a moment twice and another's answer from the moment before was used, so a world could drift or stop with an error."
+    ]
+  },
+  {
     "version": "0.002",
     "date": "2026-12-04",
     "changes": [
