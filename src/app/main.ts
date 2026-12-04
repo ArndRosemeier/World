@@ -13,6 +13,7 @@ import { startWorld } from '../host/web';
 import { GAME_SECONDS_PER_REAL_SECOND, HOUR, TICK, yearText } from '../sim/time';
 import { EagleCamera } from './camera';
 import { FieldTint } from './fields';
+import { FIGURES_BUILD, FolkFigures } from './figures';
 import { mapPage } from './map';
 import { KINDS, standInAttribute } from './materials';
 import { $, clockText, hasOption, needIsolation, option, runText, showError, speedButtons, startTime } from './page';
@@ -85,6 +86,15 @@ async function main(): Promise<void> {
     if (Number.isInteger(n) && n >= 0 && n < SPEEDS.length) speedIndex = n;
   });
 
+  // The people's bodies: built the first time the eye comes near (seconds: Actors' pack loads and the bodies bake).
+  let dressing = '';
+  const dress = (): void => {
+    dressing = 'Dressing the people…';
+    FolkFigures.build(renderer, seed, (text) => { dressing = text; })
+      .then((f) => stage.add(f.object).then(() => { view.figures = f; dressing = ''; }))
+      .catch((e) => showError('The people\'s bodies could not be built', e));
+  };
+
   let shown = start, last = performance.now(), fps = 60, actual = 0, torn = 0;
   status.textContent = '';
   world.link.setTarget(start, SPEEDS[speedIndex]! * GAME_SECONDS_PER_REAL_SECOND);
@@ -104,16 +114,19 @@ async function main(): Promise<void> {
     ground.update(eye.camera.position);
     fields.update(shown);
     eye.update();
-    if (!view.update(shown, eye.height, ground.version)) torn++;
+    if (!dressing && !view.figures && eye.dist <= FIGURES_BUILD) dress();
+    if (!view.update(shown, eye.height, ground.version, eye.target.x, eye.target.z, eye.dist)) torn++;
+    view.figures?.tick(speed > 0 ? dt : 0);
     lightSpeed(speedIndex);
     const st = world.link.stats, tiles = ground.counts;
     $('hud').textContent =
       `${yearText(shown)} · ${clockText(shown)}  ·  ${speed === 0 ? 'paused' : `${speed}x`}${speed > 0 && actual < speed * 0.9 ? ` (running at ${actual.toFixed(actual < 10 ? 1 : 0)}x: the simulation is behind)` : ''}\n` +
-      `${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places · ${view.animalsShown.toLocaleString('en')} animals · ${view.folkShown.toLocaleString('en')} people · ${view.hutsShown.toLocaleString('en')} huts · ${shards} shards · ${fps.toFixed(0)} fps\n` +
+      `${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places · ${view.animalsShown.toLocaleString('en')} animals · ${(view.folkShown + (view.figures?.count ?? 0)).toLocaleString('en')} people${view.figures?.count ? ` (${view.figures.count} as bodies)` : ''} · ${view.hutsShown.toLocaleString('en')} huts · ${shards} shards · ${fps.toFixed(0)} fps\n` +
       runText(st) +
       `${torn ? ` · ${torn} torn reads` : ''}\n` +
       `eye at ${eye.height < 1000 ? `${eye.height.toFixed(0)} m` : `${(eye.height / 1000).toFixed(1)} km`}` +
       ` · ground: ${tiles.drawn} tiles drawn, ${tiles.built} built${tiles.wanted ? `, ${tiles.wanted} to build` : ''} (${land.built ? (land.buildMs / land.built).toFixed(0) : '–'} ms each on ${landThreads} threads)` +
+      (dressing ? `\n${dressing}` : '') +
       (storm === undefined ? '' : `\ndragon storm from ${clockText(storm * HOUR)}${view.frightened ? ` · ${view.frightened.toLocaleString('en')} running from it` : ''}`);
     stage.frame();
     renderer.render(scene, eye.camera);

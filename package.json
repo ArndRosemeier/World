@@ -8,9 +8,11 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "predev": "actors-packs public/packs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "packs": "actors-packs public/packs",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test \"test/*.test.ts\" \"tools/**/*.test.mjs\"",
     "guards": "node tools/guards/guards.mjs",
@@ -22,6 +24,10 @@
     "bench:shaders": "node tools/shot/bench.mjs"
   },
   "dependencies": {
+    "@actors/core": "https://github.com/ArndRosemeier/Actors/releases/download/v0.39.3/actors-core-0.39.3.tgz",
+    "@actors/generator": "https://github.com/ArndRosemeier/Actors/releases/download/v0.39.3/actors-generator-0.39.3.tgz",
+    "@actors/human": "https://github.com/ArndRosemeier/Actors/releases/download/v0.39.3/actors-human-0.39.3.tgz",
+    "@actors/three": "https://github.com/ArndRosemeier/Actors/releases/download/v0.39.3/actors-three-0.39.3.tgz",
     "@futuremagic/core": "file:vendor/assetgenerator/packages/core",
     "@futuremagic/instances": "file:vendor/assetgenerator/packages/instances",
     "@futuremagic/land": "file:vendor/assetgenerator/packages/land",

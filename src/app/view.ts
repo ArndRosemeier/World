@@ -4,13 +4,14 @@
  * time (agents' and bodies' legs are in closed form, so any time can be drawn). An animal's marker is a block of its
  * kind's size and colour (species.ts), turned the way it goes; a bird's is up in the air while it flies. A person's is
  * a post of its people's height and colour (peoples.ts), a child's smaller; a hut a block of its people's kind (a
- * longhouse long, a smial low, an elf's flet up in the trees). The library's models and Actors' bodies near the eye
- * come later (docs/BOARD.md).
+ * longhouse long, a smial low, an elf's flet up in the trees). Near the eye the people round the point it looks at are
+ * Actors' bodies instead of posts (figures.ts); the library's animal models near the eye come later (docs/BOARD.md).
  */
 import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, InstancedBufferAttribute, InstancedMesh, Mesh, RingGeometry } from 'three/webgpu';
 import type { Link } from '../host/link';
 import { ACT, aliveAt, CONSUMED, dragonAt, FLEE_SECONDS, movingAt, NEEDS, PEOPLES, positionAt, siteStandsAt, RUNNING, SPECIES, stockAt, TRAVEL, WALKING, WANDER, YEAR, type SimState } from '../sim';
 import type { Ground } from './camera';
+import type { FolkFigures } from './figures';
 import { MARKER } from './materials';
 
 // Colours picked by eye, in sRGB (three's Color(hex) converts them to linear).
@@ -76,6 +77,8 @@ export class WorldView {
   /** A post per living person, and a block per hut (packed at the front). */
   readonly folk: InstancedMesh;
   readonly huts: InstancedMesh;
+  /** The people near the eye as bodies, once they are built (main.ts builds them the first time the eye comes near). */
+  figures: FolkFigures | null = null;
   /** Agents running from a dragon at the last update; animals, people and huts drawn. */
   frightened = 0;
   animalsShown = 0;
@@ -139,11 +142,16 @@ export class WorldView {
 
   /**
    * Moves every marker to game time `t`; `ground` counts changes of the ground (the places stand again when it
-   * changed). Returns whether the read of the state was clean (no commit meanwhile).
+   * changed); the eye looks at (`focusX`, `focusZ`) from `eyeDist` metres (the figures go round that point). Returns
+   * whether the read of the state was clean (no commit meanwhile).
    */
-  update(t: number, eyeHeight: number, ground: number): boolean {
+  update(t: number, eyeHeight: number, ground: number, focusX: number, focusZ: number, eyeDist: number): boolean {
     const s = markerScale(eyeHeight, 0.6, 4), ps = markerScale(eyeHeight, 8, 5);
-    const clean = this.link.readConsistent(() => { this.readAgents(t, s); this.readAnimals(t, eyeHeight); this.readFolk(t, eyeHeight); this.readHuts(t, eyeHeight); });
+    const clean = this.link.readConsistent(() => {
+      this.readAgents(t, s); this.readAnimals(t, eyeHeight);
+      this.figures?.place(this.state, t, focusX, focusZ, eyeDist, this.ground);
+      this.readFolk(t, eyeHeight); this.readHuts(t, eyeHeight);
+    });
     for (const mesh of [this.agents, this.animals, this.folk, this.huts]) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.instanceColor!.needsUpdate = true;
@@ -197,13 +205,13 @@ export class WorldView {
     this.animalsShown = n;
   }
 
-  /** The living people at `t`: a post of their people's height (a child's smaller), enlarged with the eye's height. */
+  /** The living people at `t` not drawn as figures: a post of their people's height (a child's smaller), enlarged with the eye's height. */
   private readFolk(t: number, eyeHeight: number): void {
     const st = this.state, P = st.persons, m = this.folk.instanceMatrix.array as Float32Array, c = this.folk.instanceColor!.array as Float32Array;
-    const k = markerScale(eyeHeight, 0.6, 4);
+    const k = markerScale(eyeHeight, 0.6, 4), figured = this.figures?.shown;
     let n = 0;
     for (let i = 0; i < st.clock.folkTop[0]!; i++) {
-      if (!aliveAt(P.people, P, i, t)) continue;
+      if (!aliveAt(P.people, P, i, t) || figured?.[i]) continue;
       const p = P.people[i]!, pe = PEOPLES[p]!, grown = Math.min(1, (t - P.born[i]!) / YEAR / pe.maturity);
       positionAt(st.folk, i, t, this.pos);
       const x = this.pos[0]!, z = this.pos[1]!, h = (pe.height / 1.8) * (0.45 + 0.55 * grown);
