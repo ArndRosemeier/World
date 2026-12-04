@@ -6,14 +6,14 @@
  *   npm run dev &              # the view must be served, with Actors' packs (npm run packs)
  *   npm run check:shaders      # [base url] [screenshot]; about 4 minutes on SwiftShader
  *
- * The set: the ground and the surface (src/app/materials.ts), Actors' crowd figures (src/app/figures.ts), and three's
- * output colour transform. A new shader is a decision (docs/SHADERS.md), so it is added here by hand.
+ * The set: the ground and the surface (src/app/materials.ts; Actors' crowd figures draw through the surface too), and
+ * three's output colour transform. A new shader is a decision (docs/SHADERS.md), so it is added here by hand.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { openBrowser } from './browser.mjs';
 
-const SHADERS = ['ground', 'surface', 'crowd figure', 'outputColorTransform'];
+const SHADERS = ['ground', 'surface', 'outputColorTransform'];
 /** Seed 1 in year 6 has a human village of 17 huts here; 4 minutes lets the bodies bake on SwiftShader. */
 const WHERE = '?from=6&speed=0&eye=750,6250,60';
 const WAIT = Number(process.env.SHADERS_WAIT ?? 240_000);
