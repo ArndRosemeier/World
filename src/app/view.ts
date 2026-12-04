@@ -8,6 +8,7 @@
  * Actors' bodies instead of posts (figures.ts), and the huts there houses (huts.ts); the library's animal models near
  * the eye come later (docs/BOARD.md).
  */
+import { writeBlock, writeScaled, writeTint, type SurfaceDraw } from '@futuremagic/stage';
 import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, Mesh, RingGeometry, type BufferGeometry } from 'three/webgpu';
 import type { Link } from '../host/link';
 import { ACT, aliveAt, hutSpot, CONSUMED, dragonAt, FLEE_SECONDS, movingAt, NEEDS, PEOPLES, positionAt, siteStandsAt, RUNNING, SPECIES, stockAt, TRAVEL, WALKING, WANDER, YEAR, type SimState } from '../sim';
@@ -15,8 +16,7 @@ import type { Ground } from './camera';
 import type { FolkFigures } from './figures';
 import type { HutModels } from './huts';
 import { MARKER_LOOK } from './looks';
-import { SURFACE } from './materials';
-import { INSTANCE_STRIDE, SurfaceDraw } from './surface/mesh';
+import { SURFACE_TABLES } from './materials';
 
 // Colours picked by eye, in sRGB (three's Color(hex) converts them to linear).
 const AGENT_IDLE = new Color('#e4ddcc');
@@ -63,7 +63,7 @@ export function farShrink(height: number): number {
 
 /** Markers of one shape, drawn by the surface in the marker look, coloured per instance. */
 function markers(shape: BufferGeometry, capacity: number): SurfaceDraw {
-  return new SurfaceDraw([{ geometry: shape, look: MARKER_LOOK }], Math.max(1, capacity), SURFACE.make());
+  return SURFACE_TABLES.draw([{ geometry: shape, look: MARKER_LOOK }], Math.max(1, capacity));
 }
 
 export class WorldView {
@@ -155,7 +155,7 @@ export class WorldView {
     for (let i = 0; i < this.state.agentCount; i++) {
       positionAt(a, i, t, this.pos);
       const x = this.pos[0]!, z = this.pos[1]!;
-      writeMatrix(d, i, x, z, s, this.ground(x, z));
+      writeScaled(d, i, x, z, s, this.ground(x, z));
       const mode = a.mode[i]!, act = a.act[i]!;
       const fled = alarm[i]! <= t && t - alarm[i]! < FLEE_SECONDS;
       if (fled) frightened++;
@@ -230,8 +230,8 @@ export class WorldView {
       dragonAt(this.state, k, t + 60, this.ahead);
       const yaw = Math.atan2(this.ahead[0]! - this.pos[0]!, this.ahead[1]! - this.pos[1]!);
       const x = this.pos[0]!, z = this.pos[1]!, y = this.ground(x, z);
-      writeMatrix(d, k, x, z, flying ? s : 0, y + DRAGON_ALTITUDE, yaw);
-      writeMatrix(r, k, x, z, flying ? this.state.dragons.radius[k]! : 0, y + 2);
+      writeScaled(d, k, x, z, flying ? s : 0, y + DRAGON_ALTITUDE, yaw);
+      writeScaled(r, k, x, z, flying ? this.state.dragons.radius[k]! : 0, y + 2);
     }
     this.dragons.send();
     this.reach.send();
@@ -240,29 +240,14 @@ export class WorldView {
   private readPlaces(t: number, s: number): void {
     const p = this.state.places, d = this.places.data;
     for (let j = 0; j < this.state.placeCount; j++) {
-      writeMatrix(d, j, p.x[j]!, p.z[j]!, s, this.ground(p.x[j]!, p.z[j]!));
+      writeScaled(d, j, p.x[j]!, p.z[j]!, s, this.ground(p.x[j]!, p.z[j]!));
       const k = p.kind[j]!;
       paint(d, j, CONSUMED[k] && stockAt(p, j, t) < 1 ? PLACE_EMPTY : PLACE[k]!);
     }
   }
 }
 
-/** Instance `i`'s tint in a surface draw's floats (`SurfaceDraw.data`). */
+/** Instance `i`'s tint in a surface draw's floats: a colour picked by eye (three's Color holds it linear). */
 function paint(d: Float32Array, i: number, col: Color): void {
-  const o = i * INSTANCE_STRIDE + 16;
-  d[o] = col.r; d[o + 1] = col.g; d[o + 2] = col.b;
-}
-
-/** A uniform scale, a turn about +Y (`yaw`, from +Z towards +X) and a translation, column-major, at instance `i` of a surface draw's floats. */
-function writeMatrix(m: Float32Array, i: number, x: number, z: number, s: number, y = 0, yaw = 0): void {
-  writeBlock(m, i, x, z, s, s, s, y, yaw);
-}
-
-/** A block `w` wide, `h` high and `l` long (x, y, z before the turn), turned by `yaw` about +Y and moved, column-major, at instance `i` of a surface draw's floats. */
-function writeBlock(m: Float32Array, i: number, x: number, z: number, w: number, h: number, l: number, y: number, yaw: number): void {
-  const o = i * INSTANCE_STRIDE, c = Math.cos(yaw), n = Math.sin(yaw);
-  m[o] = c * w; m[o + 1] = 0; m[o + 2] = -n * w; m[o + 3] = 0;
-  m[o + 4] = 0; m[o + 5] = h; m[o + 6] = 0; m[o + 7] = 0;
-  m[o + 8] = n * l; m[o + 9] = 0; m[o + 10] = c * l; m[o + 11] = 0;
-  m[o + 12] = x; m[o + 13] = y; m[o + 14] = z; m[o + 15] = 1;
+  writeTint(d, i, col.r, col.g, col.b);
 }

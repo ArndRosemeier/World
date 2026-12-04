@@ -1,13 +1,11 @@
 /**
- * The albedo array: every picture a look reads is a layer of one 2D array texture (looks.ts `Look.albedo`), so the
- * surface shader samples any of them by number and no look needs a texture slot of its own. Here a few painted on
- * the CPU from a seed for the proof; a game fills layers from its packs (garment maps, photo skins, bark).
+ * The bench's pictures, painted on the CPU from a seed into the surface's albedo array (@futuremagic/stage
+ * `AlbedoArray`: every picture a look reads is a layer of one array texture, read by number).
  */
 import { Noise } from '@futuremagic/core';
-import { DataArrayTexture, LinearFilter, RepeatWrapping, SRGBColorSpace, UnsignedByteType } from 'three/webgpu';
+import type { AlbedoArray } from '@futuremagic/stage';
 
-export const LAYER_SIZE = 256;
-/** The layers painted here, by name: their number in the array. */
+/** The layers painted here, by name: their number in an array they are the first layers of. */
 export const LAYER = { planks: 0, thatch: 1, leaf: 2, weave: 3 } as const;
 
 type Painter = (x: number, y: number, noise: Noise) => [number, number, number, number];
@@ -40,23 +38,15 @@ const PAINTERS: Record<keyof typeof LAYER, Painter> = {
   },
 };
 
-/** The albedo array, every layer painted. */
-export function albedoArray(seed = 1): DataArrayTexture {
-  const names = Object.keys(LAYER) as (keyof typeof LAYER)[];
-  const s = LAYER_SIZE, data = new Uint8Array(s * s * 4 * names.length), noise = new Noise(seed);
-  for (const name of names) {
-    const base = LAYER[name] * s * s * 4, paint = PAINTERS[name];
+/** Paints every layer into `albedo` (empty before: the layers take the numbers of LAYER). */
+export function paintLayers(albedo: AlbedoArray, seed = 1): void {
+  const s = albedo.size, noise = new Noise(seed);
+  for (const name of Object.keys(LAYER) as (keyof typeof LAYER)[]) {
+    const data = new Uint8Array(s * s * 4), paint = PAINTERS[name];
     for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
-      const [r, g, b, a] = paint((x + 0.5) / s, (y + 0.5) / s, noise), i = base + (y * s + x) * 4;
+      const [r, g, b, a] = paint((x + 0.5) / s, (y + 0.5) / s, noise), i = (y * s + x) * 4;
       data[i] = byte(r); data[i + 1] = byte(g); data[i + 2] = byte(b); data[i + 3] = byte(a);
     }
+    if (albedo.add(name, data) !== LAYER[name]) throw new Error(`bench: layer ${name} is not number ${LAYER[name]} (paint into an empty array)`);
   }
-  const t = new DataArrayTexture(data, s, s, names.length);
-  t.type = UnsignedByteType;
-  t.colorSpace = SRGBColorSpace;
-  t.wrapS = RepeatWrapping; t.wrapT = RepeatWrapping;
-  t.magFilter = LinearFilter; t.minFilter = LinearFilter;
-  t.generateMipmaps = false;
-  t.needsUpdate = true;
-  return t;
 }

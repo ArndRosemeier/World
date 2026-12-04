@@ -2,22 +2,18 @@
  * The shader bench (docs/SHADERS.md, the eight-shader proof): one village (things.ts) drawn two ways, and what each
  * costs in shaders, in their build time and in frame time.
  *
- *   ?mode=surface  every solid thing through the one surface shader (src/app/surface): looks as table rows,
+ *   ?mode=surface  every solid thing through the one surface shader (@futuremagic/stage `Surface`): looks as table rows,
  *                  instances and skeletons as data
  *   ?mode=classic  one material per look, InstancedMesh for copies, a SkinnedMesh per posed copy (today's way)
  *
  * When done it sets `window.__bench` (read by tools/shot/bench.mjs) and shows the numbers in the HUD.
  */
-import { createRenderer, Stage, type StageKind } from '@futuremagic/stage';
+import { AlbedoArray, createRenderer, Stage, Surface, writePose, type StageKind } from '@futuremagic/stage';
 import { Color, DirectionalLight, HemisphereLight, InstancedMesh, Matrix4, PerspectiveCamera, Scene, SkinnedMesh, Uint16BufferAttribute, type BufferGeometry, type Object3D, type Skeleton } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { $, showError } from '../page';
-import { BoneTable } from '../surface/bones';
-import { LookTable } from '../surface/looks';
-import { SurfaceDraw } from '../surface/mesh';
-import { surfaceMaterial } from '../surface/surface';
-import { albedoArray } from '../surface/textures';
 import { classicMaterial } from './classic';
+import { paintLayers } from './textures';
 import { bindTo, LOOKS, pose, skeleton, village, type Thing } from './things';
 
 /** The bench has no registry kinds: everything it draws is warmed as the warm-up's extras. */
@@ -32,34 +28,34 @@ const FRAMES = Number(new URLSearchParams(location.search).get("frames") ?? 90),
 /** A posed copy: its skeleton, what it is, and what to do with its pose each frame. */
 interface Posed { skeleton: Skeleton; thing: Thing; phase: number; write: () => void }
 
-/** The village through the surface shader: a draw per thing, every copy an instance, every skeleton rows of the bone table. */
-function surfaceVillage(things: readonly Thing[]): { objects: Object3D[]; posed: Posed[]; bones: BoneTable } {
-  const looks = new LookTable(), bones = new BoneTable();
-  for (const l of LOOKS) looks.add(l);
-  const material = surfaceMaterial(looks.texture, bones.texture, albedoArray());
-  const objects: Object3D[] = [], posed: Posed[] = [];
+/** The village through the surface shader: a draw per thing, every copy an instance, every pose a frame of the pose atlas. */
+function surfaceVillage(things: readonly Thing[]): { objects: Object3D[]; posed: Posed[]; surface: Surface } {
+  const surface = new Surface();
+  for (const l of LOOKS) surface.looks.add(l);
+  paintLayers(surface.albedo);
+  const objects: Object3D[] = [], posed: Posed[] = [], m = new Matrix4();
   for (const thing of things) {
-    const draw = new SurfaceDraw(thing.parts.map((p) => ({ geometry: thing.bones ? bindTo(p.geometry.clone(), p.bone ?? 0) : p.geometry, look: looks.id(p.look) })), thing.at.length, material);
+    const draw = surface.draw(thing.parts.map((p) => ({ geometry: thing.bones ? bindTo(p.geometry.clone(), p.bone ?? 0) : p.geometry, look: surface.looks.id(p.look) })), thing.at.length);
     thing.at.forEach((c, i) => {
-      let row = 0;
-      if (thing.bones) {
-        const s = skeleton(thing.bones), base = bones.alloc(thing.bones.length);
-        row = base;
-        posed.push({ skeleton: s, thing, phase: c.phase, write: () => { s.update(); for (let k = 0; k < s.bones.length; k++) bones.set(base + k, new Matrix4().fromArray(s.boneMatrices!, k * 16)); } });
-      }
-      draw.set(i, c.matrix, c.tint, row);
+      draw.set(i, c.matrix, c.tint);
+      if (!thing.bones) return;
+      const s = skeleton(thing.bones), frame = surface.atlas.alloc(1);
+      writePose(draw.data, i, frame, frame, 0, 0, 0, 0, 0);
+      posed.push({ skeleton: s, thing, phase: c.phase, write: () => { s.update(); for (let k = 0; k < s.bones.length; k++) surface.atlas.write(frame, k, m.fromArray(s.boneMatrices!, k * 16)); } });
     });
+    draw.send();
     objects.push(draw.mesh);
   }
-  return { objects, posed, bones };
+  return { objects, posed, surface };
 }
 
 /** The village the usual way: a material per look; rigid things as InstancedMesh per look, skinned copies as SkinnedMesh per look. */
 function classicVillage(things: readonly Thing[]): { objects: Object3D[]; posed: Posed[] } {
-  const albedo = albedoArray(), made = new Map<string, ReturnType<typeof classicMaterial>>();
+  const albedo = new AlbedoArray(), made = new Map<string, ReturnType<typeof classicMaterial>>();
+  paintLayers(albedo);
   const material = (name: string) => {
     let m = made.get(name);
-    if (!m) { m = classicMaterial(LOOKS.find((l) => l.name === name)!, albedo); made.set(name, m); }
+    if (!m) { m = classicMaterial(LOOKS.find((l) => l.name === name)!, albedo.texture); made.set(name, m); }
     return m;
   };
   const objects: Object3D[] = [], posed: Posed[] = [];
@@ -132,10 +128,10 @@ async function run(mode: 'classic' | 'surface', renderer: Awaited<ReturnType<typ
   camera.position.set(34, 22, 40);
   camera.lookAt(0, 0, 0);
 
-  const built = mode === 'surface' ? surfaceVillage(village(1)) : { ...classicVillage(village(1)), bones: null };
+  const built = mode === 'surface' ? surfaceVillage(village(1)) : { ...classicVillage(village(1)), surface: null };
   const posedAt = (t: number) => {
     for (const p of built.posed) { pose(p.skeleton, p.thing.bones!, t, p.phase); p.write(); }
-    built.bones?.upload();
+    built.surface?.atlas.send();
   };
   posedAt(0);
   const stage = stageOf(scene, camera), first = stage.monitor.events.length;
@@ -145,15 +141,15 @@ async function run(mode: 'classic' | 'surface', renderer: Awaited<ReturnType<typ
   // The adds take turns under the Stage's cap, which frees a turn each frame: frames run until all are in.
   let added = false;
   Promise.all(built.objects.map((o) => stage.add(o))).then(() => { added = true; }, (e) => showError('The bench could not add its things', e));
-  const draw = (): void => { posedAt(performance.now() / 1000); stage.frame(); renderer.render(scene, camera); };
-  while (!added) { draw(); await new Promise((r) => requestAnimationFrame(r)); }
+  const renderOnce = (): void => { posedAt(performance.now() / 1000); stage.frame(); renderer.render(scene, camera); };
+  while (!added) { renderOnce(); await new Promise((r) => requestAnimationFrame(r)); }
   // Frames timed to the GPU's end (not the screen's refresh, which would cap both ways at the same rate).
   const backend = renderer.backend as unknown as { device?: GPUDevice; gl?: WebGL2RenderingContext };
   const times: number[] = [];
   let drawCalls = 0;
   for (let f = 0; f < SETTLE + FRAMES; f++) {
     const t = performance.now();
-    draw();
+    renderOnce();
     drawCalls = renderer.info.render.drawCalls;
     if (backend.device) await backend.device.queue.onSubmittedWorkDone();
     else if (backend.gl) backend.gl.readPixels(0, 0, 1, 1, backend.gl.RGBA, backend.gl.UNSIGNED_BYTE, PIXEL); // waits for the frame

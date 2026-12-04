@@ -5,8 +5,8 @@
  */
 import { Rng } from '@futuremagic/core';
 import { Bone, BoxGeometry, BufferGeometry, CapsuleGeometry, ConeGeometry, CylinderGeometry, Euler, Float32BufferAttribute, IcosahedronGeometry, Matrix4, PlaneGeometry, Quaternion, Skeleton, SphereGeometry, TorusGeometry, Vector3 } from 'three/webgpu';
-import { LAYER } from '../surface/textures';
-import type { Look } from '../surface/looks';
+import type { Look } from '@futuremagic/stage';
+import { LAYER } from './textures';
 
 export const LOOKS: readonly Look[] = [
   { name: 'grass', color: '#6f8a45', roughness: 0.95, patterns: [{ op: 'fbm', scale: 0.08, strength: 0.6, color: '#8a8a50' }, { op: 'cells', scale: 0.5, strength: 0.3, color: '#4e6a30' }] },
