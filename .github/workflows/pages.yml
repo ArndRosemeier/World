@@ -39,6 +39,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Into public/packs: public/ is kept in git (.gitkeep), since actors-packs downloads beside the folder it fills.
       - name: The people's packs (Actors' release, about 600 MB)
         run: npm run packs
       - name: Typecheck and bundle for /${{ github.event.repository.name }}/

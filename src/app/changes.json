@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.002",
+    "date": "2026-12-04",
+    "changes": [
+      "The site deploys: its first build stopped before it began, because a fresh copy of the project lacked the folder the people's bodies are downloaded into (a fresh `npm run dev` had the same trouble)."
+    ]
+  },
+  {
     "version": "0.001",
     "date": "2026-12-04",
     "changes": [
