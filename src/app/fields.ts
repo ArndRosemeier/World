@@ -23,16 +23,20 @@ export class FieldCopy {
   private step = NaN;
   private at = -Infinity;
 
-  constructor(state: SimState, private readonly link: Link) {
+  constructor(private readonly state: SimState, private readonly link: Link) {
     this.shared = new Uint8Array(state.shared.field);
     const copy = new ArrayBuffer(this.shared.byteLength);
     this.bytes = new Uint8Array(copy);
     this.fields = columns(FIELD, copy, state.fieldSide * state.fieldSide);
   }
 
-  /** Copies the fields for game time `t` when a plant step passed since the last copy (or `force`); returns whether it did. */
+  /**
+   * Copies the fields, to be shown at game time `t`, when the simulation has grown them a plant step since the last
+   * copy (or `force`); returns whether it did. The simulation's own time decides, not `t`: it runs ahead of the display,
+   * and while a world grows to its `from` the display waits at the start.
+   */
   refresh(t: number, force = false): boolean {
-    const step = Math.floor(t / PLANT_STEP), now = performance.now();
+    const step = Math.floor(this.state.t / PLANT_STEP), now = performance.now();
     if (!force && (step === this.step || now - this.at < REFRESH_MS)) return false;
     this.link.readConsistent(() => this.bytes.set(this.shared));
     this.step = step; this.at = now; this.t = t;
