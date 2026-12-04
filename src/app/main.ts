@@ -9,6 +9,7 @@
 import { createRenderer, Stage } from '@futuremagic/stage';
 import { Color, DirectionalLight, HemisphereLight, Scene } from 'three/webgpu';
 import { LandWorkers } from '../host/land';
+import { groundLayers } from '../host/textures';
 import { startWorld } from '../host/web';
 import { GAME_SECONDS_PER_REAL_SECOND, HOUR, TICK, yearText } from '../sim/time';
 import { EagleCamera } from './camera';
@@ -16,7 +17,7 @@ import { FieldTint } from './fields';
 import { FIGURES_BUILD, FolkFigures } from './figures';
 import { HutModels } from './huts';
 import { mapPage } from './map';
-import { KINDS, standInAttribute } from './materials';
+import { GROUND_LAYERS, GROUND_PICTURE, KINDS, showGroundPictures, standInAttribute } from './materials';
 import { OverlayView } from './overlay';
 import { $, clockText, hasOption, needIsolation, option, runText, showError, speedButtons, startTime, whatsNew } from './page';
 import { Terrain } from './terrain';
@@ -53,6 +54,8 @@ async function main(): Promise<void> {
   let terrain: Terrain | null = null;
   const landThreads = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
   const land = new LandWorkers(seed, world.state.size, landThreads, (m) => terrain!.add(m), (e) => showError('The land could not be built', e));
+  // The ground's pictures near the eye: made in a worker while the world starts, shown once made.
+  groundLayers(GROUND_LAYERS, GROUND_PICTURE).then((layers) => showGroundPictures(layers, GROUND_PICTURE)).catch((e) => showError('The ground\'s pictures could not be made', e));
   const eye = new EagleCamera(canvas, (x, z) => terrain?.drawnHeight(x, z) ?? 0);
   // ?eye=x,z,distance[,heading,tilt] puts the eye somewhere (for screenshots and bug reports).
   const at = new URLSearchParams(location.search).get('eye');

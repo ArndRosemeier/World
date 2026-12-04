@@ -3,6 +3,7 @@
  * worker reads its own copy of the land (traced water and all), the same from the same seed.
  */
 import { buildTile, worldLand, type WorldLand } from '../land';
+import { postFailure } from './failure';
 import type { LandAnswer, LandAsk } from './land';
 
 let world: WorldLand | null = null;
@@ -17,7 +18,6 @@ self.addEventListener('message', (e: MessageEvent<LandAsk>) => {
     const answer: LandAnswer = { type: 'tile', mesh, ms: performance.now() - t0 };
     self.postMessage(answer, [mesh.positions.buffer, mesh.normals.buffer, mesh.colors.buffer, mesh.plants.buffer, mesh.heights.buffer]);
   } catch (err) {
-    const answer: LandAnswer = { type: 'error', message: err instanceof Error ? err.stack ?? err.message : String(err) };
-    self.postMessage(answer);
+    postFailure(err);
   }
 });

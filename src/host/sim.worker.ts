@@ -16,16 +16,14 @@ import { LocalPool, type ThinkPool } from '../sim/pool';
 import { Sim } from '../sim/sim';
 import type { SimState } from '../sim/state';
 import { DAY, HOUR } from '../sim/time';
-import { Link, type WorldFailed, type WorldReady, type WorldRequest } from './link';
+import { postFailure } from './failure';
+import { Link, type WorldReady, type WorldRequest } from './link';
 import { webPool } from './web';
 
 /** How long one run of ticks may hold the thread before it looks at the target again, ms. */
 const SLICE_MS = 8;
 
-const fail = (e: unknown): void => {
-  const msg: WorldFailed = { type: 'error', message: e instanceof Error ? e.stack ?? e.message : String(e) };
-  self.postMessage(msg);
-};
+const fail = (e: unknown): void => postFailure(e);
 
 /** Runs a world with minds: tick by tick up to the view's target. Never returns. */
 function runTicks(state: SimState, sim: Sim, link: Link): never {

@@ -34,6 +34,7 @@
     "@futuremagic/land": "file:vendor/assetgenerator/packages/land",
     "@futuremagic/settlement": "file:vendor/assetgenerator/packages/settlement",
     "@futuremagic/stage": "file:vendor/assetgenerator/packages/stage",
+    "@futuremagic/texgen": "file:vendor/assetgenerator/packages/texgen",
     "@futuremagic/vegetation": "file:vendor/assetgenerator/packages/vegetation",
     "three": "^0.186.1"
   },
