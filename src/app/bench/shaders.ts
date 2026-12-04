@@ -23,8 +23,11 @@ import { bindTo, LOOKS, pose, skeleton, village, type Thing } from './things';
 /** The bench has no registry kinds: everything it draws is warmed as the warm-up's extras. */
 const NO_KINDS: readonly StageKind[] = [];
 
+/** One pixel read back on WebGL 2, which waits until the frame is drawn. */
+const PIXEL = new Uint8Array(4);
+
 /** Frames measured after the warm-up, and frames let pass first (the adds settle). */
-const FRAMES = Number(new URLSearchParams(location.search).get('frames') ?? 90), SETTLE = 10;
+const FRAMES = Number(new URLSearchParams(location.search).get("frames") ?? 90), SETTLE = 10;
 
 /** A posed copy: its skeleton, what it is, and what to do with its pose each frame. */
 interface Posed { skeleton: Skeleton; thing: Thing; phase: number; write: () => void }
@@ -98,83 +101,112 @@ function classicVillage(things: readonly Thing[]): { objects: Object3D[]; posed:
   return { objects, posed };
 }
 
-async function main(): Promise<void> {
-  const mode = new URLSearchParams(location.search).get('mode') ?? 'surface';
-  if (mode !== 'surface' && mode !== 'classic') throw new Error(`URL option mode=${mode} is not surface or classic`);
-  const canvas = $<HTMLCanvasElement>('view');
-  const { renderer } = await createRenderer(canvas, { backends: 'webgpu', depth: 'reversed', tone: 'agx' });
-  renderer.shadowMap.enabled = true;
+/** What one way of drawing the village cost. */
+interface Result {
+  mode: string; looks: number; objects: number; shaders: number; programs: number; materialShaders: number; shadowShaders: number;
+  warmMs: number; buildMs: number; worstBuildMs: number; frameMs: number; drawCalls: number;
+}
+
+/** The modes asked for: `?mode=` or `#classic` / `#surface` (an artifact passes only the hash); both by default. */
+function modes(): ('classic' | 'surface')[] {
+  const asked = new URLSearchParams(location.search).get('mode') ?? (location.hash.slice(1) || 'both');
+  if (asked === 'both') return ['classic', 'surface'];
+  if (asked !== 'surface' && asked !== 'classic') throw new Error(`mode ${asked} is not classic, surface or both`);
+  return [asked];
+}
+
+/** Draws the village one way in a fresh scene and measures it: shaders built, warm-up, and frames to the GPU's end. */
+async function run(mode: 'classic' | 'surface', renderer: Awaited<ReturnType<typeof createRenderer>>['renderer'], stageOf: (scene: Scene, camera: PerspectiveCamera) => Stage, canvas: HTMLCanvasElement): Promise<Result> {
   const scene = new Scene();
   scene.background = new Color('#9db7cf');
   scene.add(new HemisphereLight(new Color('#dfe9f3'), new Color('#4a4636'), 1.4));
   const sun = new DirectionalLight(new Color('#fff4e0'), 2.4);
   sun.position.set(40, 70, 25);
-  sun.castShadow = new URLSearchParams(location.search).get('shadows') !== '0';
+  sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.05;
   Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 80, bottom: -80, near: 1, far: 200 });
   scene.add(sun);
-  const camera = new PerspectiveCamera(50, 1, 0.5, 600);
+  const camera = new PerspectiveCamera(50, canvas.clientWidth / canvas.clientHeight, 0.5, 600);
   camera.position.set(34, 22, 40);
   camera.lookAt(0, 0, 0);
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  renderer.setSize(w, h, false);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
 
-  const things = village(1);
-  const built = mode === 'surface' ? surfaceVillage(things) : { ...classicVillage(things), bones: null };
+  const built = mode === 'surface' ? surfaceVillage(village(1)) : { ...classicVillage(village(1)), bones: null };
   const posedAt = (t: number) => {
     for (const p of built.posed) { pose(p.skeleton, p.thing.bones!, t, p.phase); p.write(); }
     built.bones?.upload();
   };
   posedAt(0);
-
-  const stage = new Stage(renderer, scene, camera, { kinds: () => NO_KINDS });
+  const stage = stageOf(scene, camera), first = stage.monitor.events.length;
   const t0 = performance.now();
   await stage.warmUp(built.objects);
   const warmMs = performance.now() - t0;
-
-  // The adds take turns under the Stage's cap, which frees a turn each frame: the loop runs first, the frames are
-  // measured once everything is in.
-  const times: number[] = [];
-  let frame = 0, last = performance.now(), added = false;
+  // The adds take turns under the Stage's cap, which frees a turn each frame: frames run until all are in.
+  let added = false;
   Promise.all(built.objects.map((o) => stage.add(o))).then(() => { added = true; }, (e) => showError('The bench could not add its things', e));
-  const done = new Promise<void>((resolve) => {
-    renderer.setAnimationLoop(() => {
-      const now = performance.now();
-      if (added && frame > SETTLE) times.push(now - last);
-      last = now;
-      posedAt(now / 1000);
-      stage.frame();
-      renderer.render(scene, camera);
-      if (added && ++frame > SETTLE + FRAMES) resolve();
-    });
-  });
-  await done;
-  const events = stage.monitor.events, nodeBuilds = events.filter((e) => e.kind === 'node-sync' || e.kind === 'node-async');
-  const codes = new Set(nodeBuilds.map((e) => e.code).filter((c) => c !== undefined));
+  const draw = (): void => { posedAt(performance.now() / 1000); stage.frame(); renderer.render(scene, camera); };
+  while (!added) { draw(); await new Promise((r) => requestAnimationFrame(r)); }
+  // Frames timed to the GPU's end (not the screen's refresh, which would cap both ways at the same rate).
+  const backend = renderer.backend as unknown as { device?: GPUDevice; gl?: WebGL2RenderingContext };
+  const times: number[] = [];
+  let drawCalls = 0;
+  for (let f = 0; f < SETTLE + FRAMES; f++) {
+    const t = performance.now();
+    draw();
+    drawCalls = renderer.info.render.drawCalls;
+    if (backend.device) await backend.device.queue.onSubmittedWorkDone();
+    else if (backend.gl) backend.gl.readPixels(0, 0, 1, 1, backend.gl.RGBA, backend.gl.UNSIGNED_BYTE, PIXEL); // waits for the frame
+    if (f >= SETTLE) times.push(performance.now() - t);
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  const nodeBuilds = stage.monitor.events.slice(first).filter((e) => e.kind === 'node-sync' || e.kind === 'node-async');
   times.sort((a, b) => a - b);
-  const result = {
+  for (const o of built.objects) o.removeFromParent();
+  return {
     mode,
     looks: LOOKS.length,
     objects: built.objects.length,
     shaders: nodeBuilds.length,
-    programs: codes.size,
+    programs: new Set(nodeBuilds.map((e) => e.code).filter((c) => c !== undefined)).size,
     materialShaders: nodeBuilds.filter((e) => !/Shadow|RTT|RenderPipeline/.test(e.what)).length,
     shadowShaders: nodeBuilds.filter((e) => /Shadow/.test(e.what)).length,
     warmMs: Math.round(warmMs),
     buildMs: Math.round(nodeBuilds.reduce((n, e) => n + e.ms, 0)),
     worstBuildMs: Math.round(nodeBuilds.reduce((n, e) => Math.max(n, e.ms), 0)),
-    frameMs: +times[times.length >> 1]!.toFixed(1),
-    drawCalls: renderer.info.render.drawCalls,
-    report: stage.monitor.report(),
+    frameMs: +times[times.length >> 1]!.toFixed(2),
+    drawCalls,
   };
-  (window as unknown as { __bench: typeof result }).__bench = result;
-  $('hud').textContent = `${mode}: ${result.shaders} shader builds (${result.materialShaders} material, ${result.shadowShaders} shadow), ${result.programs} programs\n` +
-    `warm-up ${result.warmMs} ms · frame ${result.frameMs} ms (median of ${FRAMES}) · ${result.drawCalls} draws · ${result.objects} objects · ${result.looks} looks`;
-  renderer.setAnimationLoop(() => { posedAt(performance.now() / 1000); stage.frame(); renderer.render(scene, camera); });
+}
+
+async function main(): Promise<void> {
+  const canvas = $<HTMLCanvasElement>('view');
+  // WebGL 2 where the page may not have WebGPU (an artifact's frame): the same shaders, built for the other backend.
+  const { renderer } = await createRenderer(canvas, { backends: 'webgpu-or-webgl2', depth: 'reversed', tone: 'agx', forceWebGL: new URLSearchParams(location.search).has('gl') });
+  renderer.shadowMap.enabled = true;
+  renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+  const be = renderer.backend as unknown as { device?: GPUDevice & { adapterInfo?: GPUAdapterInfo }; gl?: WebGL2RenderingContext };
+  const info = be.device?.adapterInfo, gl = be.gl, dbg = gl?.getExtension('WEBGL_debug_renderer_info');
+  const gpu = info ? `WebGPU · ${[info.vendor, info.architecture, info.description].filter(Boolean).join(' ') || 'GPU without a name'}`
+    : gl ? `WebGL 2 · ${dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)}` : 'unknown GPU';
+  // One Stage for the page (it hooks the renderer once); each run gets its own warm-up, the cap off again.
+  let stage: Stage | null = null;
+  const stageOf = (scene: Scene, camera: PerspectiveCamera): Stage => {
+    if (!stage) stage = new Stage(renderer, scene, camera, { kinds: () => NO_KINDS });
+    else { Object.assign(stage, { scene, camera }); stage.monitor.phase = 'warmup'; stage.cap.active = false; }
+    return stage;
+  };
+  const results: Result[] = [];
+  const show = (doing: string): void => {
+    $('hud').textContent = [`${gpu} · ${canvas.width}×${canvas.height}`, ...results.map((r) =>
+      `${r.mode}: ${r.shaders} shaders (${r.materialShaders} material, ${r.shadowShaders} shadow) · warm-up ${r.warmMs} ms · frame ${r.frameMs} ms · ${r.drawCalls} draws`), doing].filter(Boolean).join('\n');
+  };
+  for (const mode of modes()) {
+    show(`drawing the ${mode} way…`);
+    results.push(await run(mode, renderer, stageOf, canvas));
+  }
+  show(`frame: median of ${FRAMES} frames, each timed until the GPU finished it`);
+  (window as unknown as { __bench: { gpu: string; results: Result[] } }).__bench = { gpu, results };
 }
 
 main().catch((e) => showError('The shader bench failed', e));
