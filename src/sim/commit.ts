@@ -8,13 +8,15 @@
  */
 import { hash2i, hash32 } from '@futuremagic/core';
 import { applyDragons } from './events';
+import { emptyFaunaStats, faunaDay, placeBodies, RUNNING, WALKING, type FaunaStats } from './fauna';
 import { growFields, PLANT_STEP, yearsAtStep, STEPS_A_YEAR } from './plants';
-import { BEGIN, DELIBERATE, FINISH, GO, Intents, NEEDS_SLOT, ROAM, TELL, WAIT } from './intents';
+import { BEGIN, DASH, DELIBERATE, FINISH, GO, Intents, KINDS, NEEDS_SLOT, PAUSE, ROAM, STROLL, TELL, WAIT } from './intents';
 import { deliver, MEM_MET_NEED, MEM_REFUSED, remember } from './mind/memory';
 import { MEET_SECONDS, NEEDS } from './needs';
 import { SALT, agentRandom } from './random';
+import { SPECIES } from './species';
 import { ACT, CONSUMED, DELIBERATION_UNITS, hasRoom, IDLE, mutable, NONE, ownMind, positionAt, rewake, stockAt, TRAVEL, WANDER, type SimState } from './state';
-import { TICK } from './time';
+import { DAY, TICK } from './time';
 
 /** Deliberation units (state.ts DELIBERATION_UNITS) a plan costs, and a plan with a reflection. */
 export const PLAN_UNITS = 1;
@@ -42,10 +44,12 @@ export interface CommitStats {
   fires: number;
   burnt: number;
   gaps: number;
+  /** The animals (fauna.ts): births, deaths, kills, newcomers. */
+  fauna: FaunaStats;
 }
 
 export function emptyStats(): CommitStats {
-  return { intents: 0, byKind: [0, 0, 0, 0, 0, 0, 0, 0], refused: 0, granted: 0, waiting: 0, maxWaiting: 0, longestWait: 0, frightened: 0, dropped: 0, fires: 0, burnt: 0, gaps: 0 };
+  return { intents: 0, byKind: new Array<number>(KINDS).fill(0), refused: 0, granted: 0, waiting: 0, maxWaiting: 0, longestWait: 0, frightened: 0, dropped: 0, fires: 0, burnt: 0, gaps: 0, fauna: emptyFaunaStats() };
 }
 
 /** Reused between ticks: the order keys and the (shard, row) of each intent. */
@@ -69,8 +73,9 @@ export function commit(state: SimState, shards: readonly Intents[], stats: Commi
   for (let si = 0; si < shards.length; si++) {
     const s = shards[si]!;
     for (let r = 0; r < s.count; r++) {
-      // An agent's intents share its key; the kind breaks the tie (choice before a word to another).
-      keys[n] = hash32(s.agent(r) ^ tickSeed) * 8 + s.kind(r);
+      // An agent's intents share its key; the kind breaks the tie (choice before a word to another). Animals' ids
+      // follow the agents' (beasts.ts), so every id is distinct.
+      keys[n] = hash32(s.agent(r) ^ tickSeed) * KINDS + s.kind(r);
       shard[n] = si; row[n] = r; order[n] = n;
       n++;
     }
@@ -87,6 +92,7 @@ export function commit(state: SimState, shards: readonly Intents[], stats: Commi
     const i = s.agent(r), kind = s.kind(r), tau = s.time(r);
     stats.intents++;
     stats.byKind[kind]!++;
+    if (i >= state.agentCount) { moveAnimal(state, i - state.agentCount, kind, s.a(r), s.b(r), tau, pos); continue; }
     if (kind === TELL) {
       const b = s.b(r);
       if (!deliver(mind, s.a(r), i, b % NEEDS_SLOT, Math.floor(b / NEEDS_SLOT))) stats.dropped++;
@@ -157,35 +163,75 @@ export function commit(state: SimState, shards: readonly Intents[], stats: Commi
   }
   const t = clock.t[0]! + TICK;
   stats.frightened += applyDragons(state, t);
-  // The living fields grow at the end of each of their steps (a whole number of ticks).
-  if ((tick + 1) % TICKS_A_PLANT_STEP === 0) growStep(state, (tick + 1) / TICKS_A_PLANT_STEP - 1, stats);
+  // The world's day: at its start the fields grow (every fifth day) and the animals live it (fauna.ts); the bodies of
+  // the newborn and the newcomers join their groups.
+  if ((tick + 1) % TICKS_A_DAY === 0) {
+    worldDay(state, (tick + 1) / TICKS_A_DAY, stats);
+    placeBodies(state, t, true);
+  }
   grantDeliberation(state, askN, stats);
   clock.t[0] = t;
   clock.tick[0] = tick + 1;
 }
 
-const TICKS_A_PLANT_STEP = PLANT_STEP / TICK;
-if (!Number.isInteger(TICKS_A_PLANT_STEP)) throw new Error('commit: a plant step must be a whole number of ticks');
+const TICKS_A_DAY = DAY / TICK, DAYS_A_PLANT_STEP = PLANT_STEP / DAY;
+if (!Number.isInteger(TICKS_A_DAY) || !Number.isInteger(DAYS_A_PLANT_STEP)) throw new Error('commit: a day must be a whole number of ticks, a plant step of days');
 
-/** The fields' step `s`: game time [s, s + 1) · PLANT_STEP. */
-function growStep(state: SimState, s: number, stats: CommitStats): void {
-  growFields(state, s, yearsAtStep(s), 1 / STEPS_A_YEAR, stats);
+/**
+ * The world systems at the start of day `day`: the fields' step that ends there (every `DAYS_A_PLANT_STEP` days: step
+ * s covers game time [s, s + 1) · PLANT_STEP), then the animals' day. The one place both are run, by the living
+ * commit and by history alike.
+ */
+function worldDay(state: SimState, day: number, stats: CommitStats): void {
+  if (day % DAYS_A_PLANT_STEP === 0) {
+    const s = day / DAYS_A_PLANT_STEP - 1;
+    growFields(state, s, yearsAtStep(s), 1 / STEPS_A_YEAR, stats);
+  }
+  faunaDay(state, day, stats.fauna);
 }
 
 /**
- * History for a world without agents (the observatory's plants): the clock jumps from one plant step to the next up to
- * `t` (game seconds, at most), growing the fields at each, with nothing else to happen in between. A world with agents
- * or dragons is refused loudly: their history mode comes with the animals (M3).
+ * History for a world without minds: the clock jumps from one day's start to the next up to `t` (game seconds, at
+ * most), running the world's day at each (the fields, the animals' lives), and the bodies are put with their groups
+ * at the end. The same days as the living commit's (test/fauna.test.ts). A world with agents or dragons is refused
+ * loudly: people's history mode comes later (M4).
  */
 export function passTime(state: SimState, t: number, stats: CommitStats): void {
-  if (state.agentCount > 0 || state.dragonCount > 0) throw new Error(`passTime: the world has ${state.agentCount} agents and ${state.dragonCount} dragons; history without minds is for empty worlds (M2's observatory)`);
+  if (state.agentCount > 0 || state.dragonCount > 0) throw new Error(`passTime: the world has ${state.agentCount} agents and ${state.dragonCount} dragons; history without minds is for worlds of plants and animals`);
   const clock = mutable(state).clock;
   for (;;) {
-    const tick = clock.tick[0]!, next = (Math.floor(tick / TICKS_A_PLANT_STEP) + 1) * TICKS_A_PLANT_STEP;
+    const tick = clock.tick[0]!, next = (Math.floor(tick / TICKS_A_DAY) + 1) * TICKS_A_DAY;
     if (next * TICK > t) break;
-    growStep(state, next / TICKS_A_PLANT_STEP - 1, stats);
+    worldDay(state, next / TICKS_A_DAY, stats);
     clock.tick[0] = next;
     clock.t[0] = next * TICK;
+  }
+  placeBodies(state, clock.t[0]!, false);
+}
+
+/** An animal's intent (beasts.ts): a walk, a run, or a pause. */
+function moveAnimal(state: SimState, i: number, kind: number, a: number, b: number, tau: number, pos: Float64Array): void {
+  const B = mutable(state).bodies;
+  B.thinks[i] = B.thinks[i]! + 1;
+  positionAt(B, i, tau, pos);
+  const x = pos[0]!, z = pos[1]!;
+  B.x0[i] = x; B.z0[i] = z; B.t0[i] = tau;
+  switch (kind) {
+    case STROLL:
+    case DASH: {
+      const sp = SPECIES[state.animals.species[i]!]!, speed = kind === DASH ? sp.run : sp.walk;
+      B.x1[i] = a; B.z1[i] = b; B.t1[i] = tau + Math.hypot(a - x, b - z) / speed;
+      B.due[i] = Math.max(B.t1[i]!, tau + 1);
+      B.mode[i] = kind === DASH ? RUNNING : WALKING;
+      break;
+    }
+    case PAUSE:
+      B.x1[i] = x; B.z1[i] = z; B.t1[i] = tau;
+      B.due[i] = tau + a;
+      B.mode[i] = b;
+      break;
+    default:
+      throw new Error(`commit: unknown intent kind ${kind} for animal ${i}`);
   }
 }
 

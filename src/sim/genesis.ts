@@ -8,6 +8,7 @@ import { FATIGUE, HOURS_TO_FULL, HUNGER, NEED_NAMES, NEEDS, THIRST } from './nee
 import { SALT, worldRandom } from './random';
 import { DAY, HOUR } from './time';
 import { befriend } from './mind/memory';
+import { faunaDay, emptyFaunaStats, placeBodies, populate, slotsFor } from './fauna';
 import { plantFields } from './plants';
 import { IDLE, mutable, NONE, ownMind, placeDistance2, RELATIONS, rewake, SimState, TRAITS, WANDER } from './state';
 
@@ -22,6 +23,8 @@ export interface GenesisOptions {
   shared?: boolean;
   /** Dragon flights (the testbed's burst of thought, events.ts `dragonStorm`). */
   dragons?: readonly DragonFlight[];
+  /** Whether the world has its animals (fauna.ts); a testbed of minds alone can leave them out. Default: yes. */
+  animals?: boolean;
 }
 
 export interface DragonFlight {
@@ -61,9 +64,14 @@ export function genesis(o: GenesisOptions): SimState {
   const counts = PLACE_KINDS.map((k) => Math.round(k.perKm2 * km2));
   const placeCount = counts.reduce((s, c) => s + c, 0);
   const dragons = o.dragons ?? [];
-  const site = land.site;
-  const state = SimState.allocate(seed, size, o.agents, placeCount, dragons.length, site.n, o.shared ?? false);
+  const site = land.site, slots = o.animals === false ? { animals: 0, groups: 0 } : slotsFor(km2);
+  const state = SimState.allocate({ seed, size, agents: o.agents, places: placeCount, dragons: dragons.length, fieldSide: site.n, animalSlots: slots.animals, groupSlots: slots.groups, entry: entryOf(land) }, o.shared ?? false);
   plantFields(state, site);
+  if (slots.animals > 0) {
+    populate(state);
+    faunaDay(state, 0, emptyFaunaStats());
+    placeBodies(state, 0, false);
+  }
   const m = mutable(state), p = m.places, a = m.agents, mind = ownMind(state);
   dragons.forEach((d, k) => {
     m.dragons.t0[k] = d.t0; m.dragons.x0[k] = d.x0; m.dragons.z0[k] = d.z0; m.dragons.x1[k] = d.x1; m.dragons.z1[k] = d.z1;
@@ -146,6 +154,13 @@ export function genesis(o: GenesisOptions): SimState {
   return state;
 }
 
+
+/** Where wanderers come onto the peninsula: the first dry land south of the neck's saddle. */
+function entryOf(land: WorldLand): [number, number] {
+  const [x] = land.coast.saddle;
+  for (let z = land.saddleZ + 100; z < land.saddleZ + 6_000; z += 100) if (land.onPeninsula(x, z)) return [x, z];
+  throw new Error(`genesis: no dry land within 6 km south of the neck's saddle (seed ${land.seed})`);
+}
 
 /** The place of kind `k` nearest to (x, z), or NONE if there is none (lowest id on a tie). */
 function nearest(state: SimState, k: number, x: number, z: number): number {

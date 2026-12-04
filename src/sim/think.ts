@@ -8,6 +8,7 @@
  * the plan's favourite, a seeded jitter); roaming and waiting compete at a low fixed score. A fresh fright (a dragon)
  * overrides it all: the agent runs.
  */
+import { Beasts } from './beasts';
 import { BEGIN, DELIBERATE, FINISH, GO, Intents, ROAM, WAIT } from './intents';
 import { Planner } from './mind/plan';
 import { Reflector } from './mind/reflect';
@@ -41,6 +42,14 @@ export const LAYER_BUDGET_US: readonly number[] = [2, 30, 1_000, 50, 10_000];
 /** Per thinker: calls per layer, then milliseconds per layer. */
 export const LAYER_STATS = 2 * LAYERS.length;
 
+/** A shard's agents [lo, hi) and animal slots [alo, ahi). */
+export interface ShardRange {
+  readonly lo: number;
+  readonly hi: number;
+  readonly alo: number;
+  readonly ahi: number;
+}
+
 export interface ThinkOptions {
   /**
    * Extra work per call of each layer, microseconds (index = layer): the testbed's stand-in for the full minds to
@@ -65,6 +74,7 @@ export class Thinker {
   private readonly planner: Planner;
   private readonly socializer: Socializer;
   private readonly reflector: Reflector;
+  private readonly beasts: Beasts;
   /** Calls and milliseconds per layer (LAYER_STATS numbers; shared with the pool when on a thread). */
   readonly stats: Float64Array;
   private readonly burn: readonly number[];
@@ -73,15 +83,24 @@ export class Thinker {
     this.planner = new Planner(state, index);
     this.socializer = new Socializer(state);
     this.reflector = new Reflector(state);
+    this.beasts = new Beasts(state);
     this.stats = stats ?? new Float64Array(LAYER_STATS);
     if (this.stats.length < LAYER_STATS) throw new Error(`Thinker: stats need ${LAYER_STATS} slots`);
     this.burn = opts.burnUs ?? [];
   }
 
-  /** Think for agents [lo, hi) whose layers are due before the end of the tick that starts at the state's clock. */
-  shard(lo: number, hi: number, out: Intents): void {
-    const s = this.state, a = s.agents, due = a.due, m = s.minds, own = ownMind(s), t = s.t, end = t + TICK;
+  /**
+   * Think for a shard: agents [lo, hi) whose layers are due before the end of the tick that starts at the state's
+   * clock, then animals [alo, ahi) that are due (beasts.ts).
+   */
+  shard(r: ShardRange, out: Intents): void {
     out.clear();
+    this.agents(r.lo, r.hi, out);
+    this.beasts.shard(r.alo, r.ahi, out);
+  }
+
+  private agents(lo: number, hi: number, out: Intents): void {
+    const s = this.state, a = s.agents, due = a.due, m = s.minds, own = ownMind(s), t = s.t, end = t + TICK;
     for (let i = lo; i < hi; i++) {
       if (m.wake[i]! >= end) continue;
       if (m.nextPlan[i]! < end || m.nextReflect[i]! < end) {

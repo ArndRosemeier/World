@@ -166,7 +166,8 @@ export function forageAt(field: { readonly cover: ArrayLike<number>; readonly ea
   return standingForage(field.cover, k, f) * (1 - field.eaten[k]!);
 }
 
-function standingForage(cover: ArrayLike<number>, k: number, f: number): number {
+/** The ground layer's standing forage in cell `k` at time of year `f`, t/ha, before grazing (`forageAt` takes off what was eaten). */
+export function standingForage(cover: ArrayLike<number>, k: number, f: number): number {
   return (cover[k * GUILDS + GRASS]! * GUILD[GRASS]!.mass * 0.8 + cover[k * GUILDS + HEATH]! * GUILD[HEATH]!.mass * 0.08) * (0.4 + 0.6 * greenAt(f));
 }
 
@@ -259,7 +260,9 @@ export function growFields(state: SimState, step: number, y0: number, dt: number
     const got = want > 0 ? Math.min(0.9 * A, (want * A) / (A + FORAGE_HALF)) : 0;
     const fed = want > 0 ? got / want : 1;
     if (F > 0) eaten[k] = Math.min(0.95, eaten[k]! + got / F);
-    pressure[k] = pressure[k]! + (got / dt - pressure[k]!) * lag;
+    // The big herbivores' browsing (fauna.ts) presses on the seedlings and the heath as the small grazers' grazing does.
+    pressure[k] = pressure[k]! + ((got + f.browse[k]!) / dt - pressure[k]!) * lag;
+    f.browse[k] = 0;
     const h = habitat(old, wet[k]!, k);
     const deaths = (DEATHS * (2 - h) + (DEATHS * H) / CROWD + STARVE * (1 - fed)) * dt;
     next[k] = H * expm(BIRTHS * breed * fed - deaths) + ARRIVE * h * dt;
@@ -479,6 +482,7 @@ export function plantFields(state: SimState, site: Site): void {
     if (!site.land[k]) continue;
     f.land[k] = 1;
     f.wet[k] = site.moisture[k]!;
+    f.height[k] = site.elevation[k]!;
     capacity(site, k, k4);
     for (let g = 0; g < GUILDS; g++) { f.room[k * GUILDS + g] = k4[g]!; f.cover[k * GUILDS + g] = 0.25 * k4[g]!; }
     f.grazers[k] = 1;

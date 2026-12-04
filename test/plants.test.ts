@@ -75,7 +75,7 @@ test('the site: no land where the coarse grid calls it open sea, and the world o
 
 /** A small world of good lowland: broadleaf woods along its west edge, grass elsewhere, and `grazers` a hectare to begin with. */
 function edgeOfWoods(grazers: number): SimState {
-  const n = 24, state = SimState.allocate(31, n * FIELD_CELL, 0, 0, 0, n, false), f: Columns<typeof FIELD> = mutable(state).field;
+  const n = 24, state = SimState.allocate({ seed: 31, size: n * FIELD_CELL, agents: 0, places: 0, dragons: 0, fieldSide: n, animalSlots: 0, groupSlots: 0, entry: [0, 0] }, false), f: Columns<typeof FIELD> = mutable(state).field;
   const room = new Float32Array(GUILDS);
   capacity(site(1, { temperature: 9, moisture: 0.65, soil: 1, exposure: 0 }), 0, room);
   for (let k = 0; k < n * n; k++) {

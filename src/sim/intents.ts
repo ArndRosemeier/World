@@ -22,11 +22,22 @@ export const TELL = 6;
 /** Asks for a deliberation slot (its plan or reflection is due); the commit grants slots (commit.ts). */
 export const DELIBERATE = 7;
 
-export const INTENT_NAMES = ['', 'go', 'roam', 'begin', 'finish', 'wait', 'tell', 'deliberate'] as const;
+/** An animal walks to (a, b) (beasts.ts; its id is the agent count plus its slot). */
+export const STROLL = 8;
+/** An animal runs to (a, b): flight and chase. */
+export const DASH = 9;
+/** An animal stays where it is for `a` game seconds, doing `b` (fauna.ts body modes: grazing, resting, dead). */
+export const PAUSE = 10;
+/** Kinds are below this: the commit's order key is the shuffled id times it, plus the kind. */
+export const KINDS = 16;
+
+export const INTENT_NAMES = ['', 'go', 'roam', 'begin', 'finish', 'wait', 'tell', 'deliberate', 'stroll', 'dash', 'pause'] as const;
 /** Packing of a TELL's (place, need) into one number. */
 export const NEEDS_SLOT = 8;
 /** Intents one agent may append in one tick: its choice, one word to another agent, and a request to deliberate. */
 export const PER_AGENT = 3;
+/** Intents one animal may append in one tick: its one choice. */
+export const PER_ANIMAL = 1;
 
 const ROW = 5;
 
