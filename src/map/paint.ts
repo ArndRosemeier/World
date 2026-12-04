@@ -78,14 +78,16 @@ function seasonAt(t: number): Season {
 /**
  * Land cell k's colours in season `s` (sRGB, 0..255): its ground layer (bare soil, or rock where there is no soil,
  * litter under trees, under its grass and heath) into `ground`, its crowns (broadleaf and pine by their shares) into `crown`, both
- * darkened by a burn in the last three years. Returns its canopy cover (0..1).
+ * darkened by a burn in the last three years; into `floor` (if given) the shares of its ground in grass, heath and
+ * litter (the rest bare soil), as they are mixed here. Returns its canopy cover (0..1).
  */
-function cellColours(field: Frozen<typeof FIELD>, site: Site, k: number, s: Season, ground: number[], crown: number[]): number {
+function cellColours(field: Frozen<typeof FIELD>, site: Site, k: number, s: Season, ground: number[], crown: number[], floor?: number[]): number {
   const b = k * GUILDS, xg = field.cover[b + GRASS]!, xh = field.cover[b + HEATH]!, xb = field.cover[b + BROADLEAF]!, xp = field.cover[b + PINE]!;
   mix(SOIL, ROCK, 1 - smoothstep(0.05, 0.3, site.soil[k]!), ground);
   const canopy = Math.min(1, xb + xp);
   mix(ground as unknown as Rgb, LITTER, canopy, ground);
   const layer = xg + xh, bare = Math.max(0, 1 - layer), w = Math.min(1, layer);
+  if (floor) { floor[0] = layer > 0 ? (xg / layer) * w : 0; floor[1] = layer > 0 ? (xh / layer) * w : 0; floor[2] = bare * canopy; }
   if (layer > 0) for (let q = 0; q < 3; q++) ground[q] = ground[q]! * bare + ((s.grass[q]! * xg + s.heath[q]! * xh) / layer) * w;
   if (canopy > 0) for (let q = 0; q < 3; q++) crown[q] = (s.broad[q]! * xb + PINE_GREEN[q]! * xp) / (xb + xp);
   else for (let q = 0; q < 3; q++) crown[q] = PINE_GREEN[q]!;
@@ -111,20 +113,34 @@ function cellColours(field: Frozen<typeof FIELD>, site: Site, k: number, s: Seas
 
 /**
  * The fields as the 3D view's ground reads them (src/app/materials.ts), a texel a cell, row by row from the map's
- * north-west corner, sRGB: `ground` the ground layer's colour with alpha 255 on land (0 on the sea and lakes, where
- * the view keeps its own colours), `crowns` the crowns' colour with the canopy cover as alpha.
+ * north-west corner: `ground` the ground layer's colour (sRGB) with alpha 255 on land (0 on the sea and lakes, where
+ * the view keeps its own colours), `crowns` the crowns' colour (sRGB) with the canopy cover as alpha, `floor` the
+ * ground layer's shares in grass, heath and litter (0..255; the rest is bare soil), which the ground near the eye
+ * draws as their own pictures.
  */
-export function paintFieldTextures(field: Frozen<typeof FIELD>, site: Site, t: number, ground: Uint8Array, crowns: Uint8Array): void {
+export function paintFieldTextures(field: Frozen<typeof FIELD>, site: Site, t: number, ground: Uint8Array, crowns: Uint8Array, floor: Uint8Array): void {
   const N = site.n * site.n;
-  if (ground.length !== N * 4 || crowns.length !== N * 4) throw new Error(`paintFieldTextures: textures of ${site.n} x ${site.n} need ${N * 4} bytes each, got ${ground.length} and ${crowns.length}`);
-  const s = seasonAt(t), g = [0, 0, 0], c = [0, 0, 0];
+  if (ground.length !== N * 4 || crowns.length !== N * 4 || floor.length !== N * 4) {
+    throw new Error(`paintFieldTextures: textures of ${site.n} x ${site.n} need ${N * 4} bytes each, got ${ground.length}, ${crowns.length} and ${floor.length}`);
+  }
+  const s = seasonAt(t), g = [0, 0, 0], c = [0, 0, 0], f = [0, 0, 0];
   for (let k = 0; k < N; k++) {
     const p = k * 4;
-    if (!field.land[k]) { ground[p + 3] = 0; crowns[p + 3] = 0; continue; }
-    const canopy = cellColours(field, site, k, s, g, c);
+    if (!field.land[k]) { ground[p + 3] = 0; crowns[p + 3] = 0; floor[p] = floor[p + 1] = floor[p + 2] = 0; continue; }
+    const canopy = cellColours(field, site, k, s, g, c, f);
     ground[p] = g[0]!; ground[p + 1] = g[1]!; ground[p + 2] = g[2]!; ground[p + 3] = 255;
     crowns[p] = c[0]!; crowns[p + 1] = c[1]!; crowns[p + 2] = c[2]!; crowns[p + 3] = Math.round(canopy * 255);
+    floor[p] = Math.round(f[0]! * 255); floor[p + 1] = Math.round(f[1]! * 255); floor[p + 2] = Math.round(f[2]! * 255); floor[p + 3] = 255;
   }
+}
+
+/**
+ * The colours the ground's layers stand for at game time `t` (sRGB, 0..255), as `paintFieldTextures` mixes them:
+ * grass and heath of the time of year, litter, bare soil. The ground near the eye tints its pictures to them.
+ */
+export function floorColours(t: number): { readonly grass: Rgb; readonly heath: Rgb; readonly litter: Rgb; readonly soil: Rgb } {
+  const s = seasonAt(t);
+  return { grass: s.grass as unknown as Rgb, heath: s.heath as unknown as Rgb, litter: LITTER, soil: SOIL };
 }
 
 /** Paints the map: `field` (a state's frozen field table) on its `site`, `scale` pixels a cell. */

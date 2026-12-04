@@ -3,11 +3,10 @@
  * fixed and small (the guard `material` in tools/guards/rules.json fails on a material made anywhere else).
  *
  * - The ground: the land's tiles and the open sea beyond them, coloured per vertex, the living fields and their
- *   woods laid over the soil.
+ *   woods laid over the soil; near the eye, pictures of grass, heath, litter, soil, sand and scree.
  * - The surface (@futuremagic/stage `Surface`): every solid thing (markers, huts, and later trees, people and
  *   animals), one shader whatever it is: what a thing looks like is a row of the look table (looks.ts), where it
  *   stands an instance (`SurfaceDraw`).
- *
  * - The glow: the overlays' dots (overlay.ts), lights added over the view, a quad each of a fixed size in pixels.
  *
  * The people near the eye are Actors' crowd figures (figures.ts), drawn through the same surface (`SURFACE_TABLES`):
@@ -15,8 +14,15 @@
  */
 import { Kinds, INSTANCE_ATTRIBUTES, Surface, SURFACE_ATTRIBUTES } from '@futuremagic/stage';
 import { swayed, WIND_DIR, woodsFromAfar } from '@futuremagic/vegetation/node';
-import { abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, exp, float, max, mix, normalize, normalWorld, positionWorld, step, texture, time, uniform, uv, vec3, vec4, vertexColor } from 'three/tsl';
-import { BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, MeshBasicNodeMaterial, MeshStandardNodeMaterial, RGBAFormat, SRGBColorSpace, UnsignedByteType, Vector2 } from 'three/webgpu';
+import {
+  abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, exp, float, int, max, mix, mx_noise_float, normalize, normalWorld, positionWorld,
+  smoothstep, step, texture, time, uniform, uv, vec2, vec3, vec4, vertexColor,
+} from 'three/tsl';
+import {
+  BufferGeometry, Color, DataArrayTexture, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, MeshBasicNodeMaterial, MeshStandardNodeMaterial, NoColorSpace,
+  RepeatWrapping, RGBAFormat, SRGBColorSpace, UnsignedByteType, Vector2, Vector3, type ColorSpace, type TextureNode,
+} from 'three/webgpu';
+import type { GroundLayer } from '../host/textures';
 import { FIELD_CELL, MAP_SIZE } from '../land';
 
 const NO_SHADOW = { cast: false, receive: false } as const;
@@ -30,10 +36,10 @@ export function standInAttribute(g: BufferGeometry, name: string): boolean {
   return true;
 }
 
-/** A texture a texel a field cell over the map, sRGB, blended between cells. */
-function fieldTexture(): DataTexture {
+/** A texture a texel a field cell over the map, blended between cells: colours (sRGB) or shares (`NoColorSpace`). */
+function fieldTexture(space: ColorSpace = SRGBColorSpace): DataTexture {
   const side = MAP_SIZE / FIELD_CELL, t = new DataTexture(new Uint8Array(side * side * 4), side, side, RGBAFormat, UnsignedByteType);
-  t.colorSpace = SRGBColorSpace;
+  t.colorSpace = space;
   t.magFilter = LinearFilter; t.minFilter = LinearFilter; t.generateMipmaps = false;
   t.needsUpdate = true;
   return t;
@@ -41,10 +47,11 @@ function fieldTexture(): DataTexture {
 
 /**
  * The living fields as the ground reads them (src/map/paint.ts `paintFieldTextures`, repainted by fields.ts): the
- * ground layer's colour (alpha: land), and the crowns' colour (alpha: the canopy's cover). Empty (no land) until the
- * first paint, so the ground shows its own colours.
+ * ground layer's colour (alpha: land), the crowns' colour (alpha: the canopy's cover), and the ground layer's shares
+ * in grass, heath and litter (the rest bare soil). Empty (no land) until the first paint, so the ground shows its own
+ * colours.
  */
-export const FIELD_TEXTURES = { ground: fieldTexture(), crowns: fieldTexture() };
+export const FIELD_TEXTURES = { ground: fieldTexture(), crowns: fieldTexture(), floor: fieldTexture(NoColorSpace) };
 /** The trees' spacing in the woods drawn on the ground, metres. */
 const TREE_SPACING = 7;
 /**
@@ -54,22 +61,134 @@ const TREE_SPACING = 7;
 export const PAINTED_WOODS = { start: uniform(0), width: uniform(1) };
 
 /**
+ * The ground's pictures near the eye, in this order (texgen's natural layers, made by a worker: src/host/textures.ts
+ * `groundLayers`): the fields' grass, heath, litter and bare soil, then sand and scree where there is no soil.
+ */
+export const GROUND_LAYERS = ['wildGrass', 'heather', 'forestFloor', 'mud', 'sand', 'scree'] as const;
+const LIVING = 4;
+/** Texels a side of each picture. */
+export const GROUND_PICTURE = 512;
+/** The ground is its pictures within DETAIL_FULL metres of the eye, and the fields' colours alone from DETAIL_END on. */
+const DETAIL_FULL = 60, DETAIL_END = 200;
+/** How much a picture's relief decides which layer shows where two meet (a tuft of grass over soil, not a blur). */
+const RELIEF = 0.5;
+/** How strongly the patches of each layer wander round their share (0: as even as the share; 1: from none to twice it). */
+const PATCHES = 0.7;
+
+/** A texture array of the ground's pictures: colours (sRGB) or normals and relief (`NoColorSpace`), mipmapped. */
+function pictures(data: Uint8Array, size: number, space: ColorSpace): DataArrayTexture {
+  const t = new DataArrayTexture(data, size, size, GROUND_LAYERS.length);
+  t.type = UnsignedByteType;
+  t.colorSpace = space;
+  t.wrapS = RepeatWrapping; t.wrapT = RepeatWrapping;
+  t.magFilter = LinearFilter; t.minFilter = size > 4 ? LinearMipmapLinearFilter : LinearFilter;
+  t.generateMipmaps = size > 4;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
+const blank = (): Uint8Array => new Uint8Array(4 * 4 * 4 * GROUND_LAYERS.length).fill(128);
+
+/** The ground near the eye: its pictures and the colours they stand for. */
+export const GROUND_DETAIL = {
+  /** 1 once the pictures are made (`showGroundPictures`); until then the ground is its colours alone. */
+  on: uniform(0),
+  /** The colours the fields' grass, heath, litter and soil stand for now (linear; fields.ts sets them as the seasons turn). */
+  colour: Array.from({ length: LIVING }, () => uniform(new Vector3(1, 1, 1))),
+  /** Each picture's mean colour (linear), and the metres it spans. */
+  mean: GROUND_LAYERS.map(() => uniform(new Vector3(1, 1, 1))),
+  metres: GROUND_LAYERS.map(() => uniform(3)),
+  /** The pictures' nodes in the shader (the placeholders are swapped for the pictures when they are made). */
+  nodes: { albedo: [] as TextureNode[], normal: [] as TextureNode[] },
+};
+const PLACEHOLDER = { albedo: pictures(blank(), 4, SRGBColorSpace), normal: pictures(blank(), 4, NoColorSpace) };
+
+/** The ground's pictures, made (in GROUND_LAYERS' order): the ground near the eye shows them from now on. */
+export function showGroundPictures(layers: readonly GroundLayer[], size: number): void {
+  if (layers.length !== GROUND_LAYERS.length) throw new Error(`ground: ${layers.length} pictures made, the ground draws ${GROUND_LAYERS.length}`);
+  const bytes = size * size * 4, albedo = new Uint8Array(bytes * layers.length), normal = new Uint8Array(bytes * layers.length);
+  layers.forEach((l, k) => {
+    if (l.albedo.length !== bytes || l.normal.length !== bytes) throw new Error(`ground: picture ${GROUND_LAYERS[k]} is not ${size} texels a side`);
+    albedo.set(l.albedo, k * bytes); normal.set(l.normal, k * bytes);
+    GROUND_DETAIL.mean[k]!.value.set(l.mean[0], l.mean[1], l.mean[2]);
+    GROUND_DETAIL.metres[k]!.value = l.metres;
+  });
+  const a = pictures(albedo, size, SRGBColorSpace), n = pictures(normal, size, NoColorSpace);
+  for (const node of GROUND_DETAIL.nodes.albedo) node.value = a;
+  for (const node of GROUND_DETAIL.nodes.normal) node.value = n;
+  GROUND_DETAIL.on.value = 1;
+}
+
+/** The colours the fields' grass, heath, litter and soil stand for (sRGB, 0..255: src/map/paint.ts `floorColours`). */
+export function setFloorColours(c: { readonly grass: readonly number[]; readonly heath: readonly number[]; readonly litter: readonly number[]; readonly soil: readonly number[] }): void {
+  const linear = new Color();
+  [c.grass, c.heath, c.litter, c.soil].forEach((rgb, k) => {
+    linear.setRGB(rgb[0]! / 255, rgb[1]! / 255, rgb[2]! / 255, SRGBColorSpace);
+    GROUND_DETAIL.colour[k]!.value.set(linear.r, linear.g, linear.b);
+  });
+}
+
+/**
  * The ground: the land's tiles and the sea round them, lit, coloured per vertex (src/land/tile.ts paints them; the
  * open sea carries its deep colour); where a vertex is soil (its `plants`), the fields' ground layer instead, and
  * their woods over it, crown by crown, as many as the canopy covers (@futuremagic/vegetation `woodsFromAfar`: every
  * spot of a jittered lattice has a seeded threshold, and a tree stands there while the cover is above it, so the
  * woods grow at their edges and none moves), from PAINTED_WOODS on.
+ *
+ * Near the eye the ground is pictures (GROUND_LAYERS): the fields' grass, heath, litter and soil by their shares in
+ * patches that wander round them (noise), sand and scree where there is no soil; where two meet, the one whose relief
+ * stands higher shows. Each picture is tinted to the colour its layer stands for, and all by how far the fields'
+ * own colour is from what their shares would give (a burn, rock under thin soil, a crop), so near and far agree.
  */
 export const GROUND = KINDS.define('ground', ['position', 'normal', 'color', 'plants'], () => {
   const m = new MeshStandardNodeMaterial({ roughness: 0.92, metalness: 0 });
   const at = positionWorld.xz.div(MAP_SIZE).add(0.5);
-  const ground = texture(FIELD_TEXTURES.ground, at), crowns = texture(FIELD_TEXTURES.crowns, at);
+  const ground = texture(FIELD_TEXTURES.ground, at), crowns = texture(FIELD_TEXTURES.crowns, at), share = texture(FIELD_TEXTURES.floor, at);
   const living = attribute<'float'>('plants', 'float').mul(ground.a);
-  const floor = mix(vertexColor().rgb, ground.rgb, living);
-  const far = positionWorld.sub(cameraPosition).length().sub(PAINTED_WOODS.start).div(max(PAINTED_WOODS.width, float(1e-3)));
-  const woods = woodsFromAfar(floor, crowns.rgb, crowns.a.mul(living).mul(clamp(far, 0, 1)), float(TREE_SPACING), positionWorld);
+  const own = vec3(vertexColor().rgb);
+  const floor = mix(own, ground.rgb, living);
+  const dist = positionWorld.sub(cameraPosition).length();
+
+  // Near the eye: each layer's share, in patches, and its picture.
+  const p = positionWorld.xz, D = GROUND_DETAIL, colour = D.colour, mean = D.mean;
+  const near = D.on.mul(float(1).sub(smoothstep(DETAIL_FULL, DETAIL_END, dist)));
+  const soil = clamp(float(1).sub(share.r).sub(share.g).sub(share.b), 0, 1);
+  const shares = [share.r, share.g, share.b, soil];
+  const a = mx_noise_float(p.mul(0.09)).mul(PATCHES), b = mx_noise_float(p.mul(0.09).add(vec2(31.7, 11.3))).mul(PATCHES);
+  // Where there is no soil: sand (yellow) or scree (grey); water (blue: a river's bed, a lake's) stays its colour.
+  const sandy = smoothstep(0.05, 0.25, own.r.sub(own.b)), bare = float(1).sub(living), wet = smoothstep(0.01, 0.06, own.b.sub(own.r));
+  const weight = [
+    share.r.mul(a.add(1)).mul(living), share.g.mul(b.add(1)).mul(living), share.b.mul(float(1).sub(b)).mul(living), soil.mul(float(1).sub(a)).mul(living),
+    bare.mul(sandy), bare.mul(float(1).sub(sandy)),
+  ];
+  const pics = GROUND_LAYERS.map((_, k) => {
+    const where = p.div(D.metres[k]!), albedo = texture(PLACEHOLDER.albedo, where), normal = texture(PLACEHOLDER.normal, where);
+    albedo.depthNode = int(k); normal.depthNode = int(k);
+    D.nodes.albedo.push(albedo); D.nodes.normal.push(normal);
+    return { albedo, normal };
+  });
+  // Where layers meet, the higher relief shows (each layer's height over its share; an absent layer never).
+  const height = weight.map((w, k) => w.add(pics[k]!.normal.b.mul(RELIEF)).sub(step(w, 1e-3).mul(10)));
+  const top = height.reduce((x, y) => max(x, y));
+  const show = height.map((h) => max(h.sub(top).add(0.15), 0));
+  const total = show.reduce((x, y) => x.add(y));
+  // Tinted: a living layer to its colour now, and by how far the fields' colour is from what their shares give; sand
+  // and scree to the land's own colour.
+  const expected = shares.map((s, k) => colour[k]!.mul(s)).reduce((x, y) => x.add(y));
+  const off = clamp(ground.rgb.div(max(expected, vec3(0.02))), 0.25, 4);
+  const tint = GROUND_LAYERS.map((_, k) => (k < LIVING ? colour[k]!.mul(off) : own).div(mean[k]!));
+  const picture = show.map((s, k) => pics[k]!.albedo.rgb.mul(tint[k]!).mul(s)).reduce((x, y) => x.add(y)).div(total);
+  const shade = show.map((s, k) => pics[k]!.normal.a.mul(s)).reduce((x, y) => x.add(y)).div(total);
+  const tilt = show.map((s, k) => pics[k]!.normal.rg.mul(2).sub(1).mul(s)).reduce((x, y) => x.add(y)).div(total);
+  const rough = show.map((s, k) => pics[k]!.albedo.a.mul(s)).reduce((x, y) => x.add(y)).div(total);
+  const nearFloor = mix(floor, picture.mul(mix(float(1), shade, 0.7)), near.mul(float(1).sub(wet.mul(bare))));
+
+  const far = dist.sub(PAINTED_WOODS.start).div(max(PAINTED_WOODS.width, float(1e-3)));
+  const woods = woodsFromAfar(nearFloor, crowns.rgb, crowns.a.mul(living).mul(clamp(far, 0, 1)), float(TREE_SPACING), positionWorld);
   m.colorNode = woods.color;
-  m.normalNode = normalize(cameraViewMatrix.mul(vec4(normalize(normalWorld.add(woods.bump.mul(0.9))), 0)).xyz);
+  m.roughnessNode = mix(float(0.92), rough, near);
+  const bumped = normalWorld.add(woods.bump.mul(0.9)).add(vec3(tilt.x, 0, tilt.y).mul(near.mul(0.8)));
+  m.normalNode = normalize(cameraViewMatrix.mul(vec4(normalize(bumped), 0)).xyz);
   return m;
 }, NO_SHADOW);
 

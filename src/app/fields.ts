@@ -5,10 +5,10 @@
  */
 import type { Link } from '../host/link';
 import type { Site } from '../land/site';
-import { paintFieldTextures } from '../map/paint';
+import { floorColours, paintFieldTextures } from '../map/paint';
 import { FIELD, PLANT_STEP, type SimState } from '../sim';
 import { columns, type Frozen } from '../sim/table';
-import { FIELD_TEXTURES } from './materials';
+import { FIELD_TEXTURES, setFloorColours } from './materials';
 
 /** A copy is taken again at most this often while time runs, ms (a 2D map paints in about 15 ms). */
 const REFRESH_MS = 150;
@@ -44,7 +44,7 @@ export class FieldCopy {
   }
 }
 
-/** The 3D ground's colours and woods from the fields: repainted into FIELD_TEXTURES as the plant steps pass. */
+/** The 3D ground's colours, woods and layers from the fields: repainted into FIELD_TEXTURES as the plant steps pass. */
 export class FieldTint {
   private readonly copy: FieldCopy;
 
@@ -57,8 +57,9 @@ export class FieldTint {
 
   update(t: number): void {
     if (!this.copy.refresh(t)) return;
-    const { ground, crowns } = FIELD_TEXTURES;
-    paintFieldTextures(this.copy.fields, this.site, t, ground.image.data as Uint8Array, crowns.image.data as Uint8Array);
-    ground.needsUpdate = true; crowns.needsUpdate = true;
+    const { ground, crowns, floor } = FIELD_TEXTURES;
+    paintFieldTextures(this.copy.fields, this.site, t, ground.image.data as Uint8Array, crowns.image.data as Uint8Array, floor.image.data as Uint8Array);
+    ground.needsUpdate = true; crowns.needsUpdate = true; floor.needsUpdate = true;
+    setFloorColours(floorColours(t));
   }
 }

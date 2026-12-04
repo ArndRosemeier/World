@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.006",
+    "date": "2026-12-04",
+    "changes": [
+      "The ground up close is no longer a flat colour: within about 60 m of the eye it shows grass, heather, leaf litter and bare soil where the fields have them, in patches, with sand and scree where there is no soil. Its colours follow the seasons and match the land seen from farther off."
+    ]
+  },
+  {
     "version": "0.005",
     "date": "2026-12-04",
     "changes": [
