@@ -36,10 +36,6 @@
     "reason": "Both pick what is near the eye through the one seam for it (app/nearEye.ts NearEye.gather); what each then places differs: pooled crowd figures per kind while a kind has room (figures.ts), per-site meshes built one a frame and swapped in when ready (huts.ts)."
   },
   {
-    "key": "same name: world/app/terrain.ts#update + world/app/view.ts#update",
-    "reason": "Different jobs under the frame's verb: the terrain picks and asks for ground tiles for the eye; the view moves the markers to the state at the display time."
-  },
-  {
     "key": "same name: world/host/node.ts#post + world/host/web.ts#post",
     "reason": "The two platform adapters of the one ThreadHandle interface (sim/pool.ts): Node's worker_threads Worker and the browser's Worker have different event APIs, so each host wraps its own."
   },

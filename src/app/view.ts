@@ -8,13 +8,15 @@
  * Actors' bodies instead of posts (figures.ts), and the huts there houses (huts.ts); the library's animal models near
  * the eye come later (docs/BOARD.md).
  */
-import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, InstancedBufferAttribute, InstancedMesh, Mesh, RingGeometry } from 'three/webgpu';
+import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, Mesh, RingGeometry, type BufferGeometry } from 'three/webgpu';
 import type { Link } from '../host/link';
 import { ACT, aliveAt, hutSpot, CONSUMED, dragonAt, FLEE_SECONDS, movingAt, NEEDS, PEOPLES, positionAt, siteStandsAt, RUNNING, SPECIES, stockAt, TRAVEL, WALKING, WANDER, YEAR, type SimState } from '../sim';
 import type { Ground } from './camera';
 import type { FolkFigures } from './figures';
 import type { HutModels } from './huts';
-import { MARKER } from './materials';
+import { MARKER_LOOK } from './looks';
+import { SURFACE } from './materials';
+import { INSTANCE_STRIDE, SurfaceDraw } from './surface/mesh';
 
 // Colours picked by eye, in sRGB (three's Color(hex) converts them to linear).
 const AGENT_IDLE = new Color('#e4ddcc');
@@ -59,17 +61,22 @@ export function farShrink(height: number): number {
   return height <= FULL_UP ? 1 : Math.max(1 / 3, (FULL_UP / height) ** 0.55);
 }
 
+/** Markers of one shape, drawn by the surface in the marker look, coloured per instance. */
+function markers(shape: BufferGeometry, capacity: number): SurfaceDraw {
+  return new SurfaceDraw([{ geometry: shape, look: MARKER_LOOK }], Math.max(1, capacity), SURFACE.make());
+}
+
 export class WorldView {
-  readonly agents: InstancedMesh;
-  readonly places: InstancedMesh;
+  readonly agents: SurfaceDraw;
+  readonly places: SurfaceDraw;
   /** A dart per dragon, and a ring as wide as its fright; folded away while it is not in the air. */
-  readonly dragons: InstancedMesh;
-  readonly reach: InstancedMesh;
+  readonly dragons: SurfaceDraw;
+  readonly reach: SurfaceDraw;
   /** A block per living animal (the living packed at the front: `count`). */
-  readonly animals: InstancedMesh;
+  readonly animals: SurfaceDraw;
   /** A post per living person, and a block per hut (packed at the front). */
-  readonly folk: InstancedMesh;
-  readonly huts: InstancedMesh;
+  readonly folk: SurfaceDraw;
+  readonly huts: SurfaceDraw;
   /** The people near the eye as bodies, once they are built (main.ts builds them the first time the eye comes near). */
   figures: FolkFigures | null = null;
   /** The huts near the eye as models (huts.ts); the view draws no blocks for the sites they show. */
@@ -90,50 +97,31 @@ export class WorldView {
   /** `ground`: the ground's height as drawn, which the markers stand on. */
   constructor(private readonly state: SimState, private readonly link: Link, private readonly ground: Ground) {
     const person = new CylinderGeometry(0.28, 0.32, 1.8, 6).translate(0, 0.9, 0);
-    this.agents = new InstancedMesh(person, MARKER.make(), state.agentCount);
-    this.agents.instanceColor = new InstancedBufferAttribute(new Float32Array(state.agentCount * 3), 3);
-    this.agents.frustumCulled = false;
-
-    const disc = new CylinderGeometry(4, 4, 0.3, 14).translate(0, 0.15, 0);
-    this.places = new InstancedMesh(disc, MARKER.make(), state.placeCount);
-    this.places.instanceColor = new InstancedBufferAttribute(new Float32Array(state.placeCount * 3), 3);
-    this.places.frustumCulled = false;
-
+    this.agents = markers(person, state.agentCount);
+    this.agents.count = state.agentCount;
+    this.places = markers(new CylinderGeometry(4, 4, 0.3, 14).translate(0, 0.15, 0), state.placeCount);
+    this.places.count = state.placeCount;
     const block = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-    this.animals = new InstancedMesh(block, MARKER.make(), Math.max(1, state.animalSlots));
-    this.animals.instanceColor = new InstancedBufferAttribute(new Float32Array(Math.max(1, state.animalSlots) * 3), 3);
-    this.animals.frustumCulled = false;
-    this.animals.count = 0;
+    this.animals = markers(block, state.animalSlots);
+    this.folk = markers(person, state.personSlots);
+    this.huts = markers(block, MAX_HUTS);
 
-    this.folk = new InstancedMesh(person, MARKER.make(), Math.max(1, state.personSlots));
-    this.folk.instanceColor = new InstancedBufferAttribute(new Float32Array(Math.max(1, state.personSlots) * 3), 3);
-    this.folk.frustumCulled = false;
-    this.folk.count = 0;
-    this.huts = new InstancedMesh(block, MARKER.make(), MAX_HUTS);
-    this.huts.instanceColor = new InstancedBufferAttribute(new Float32Array(MAX_HUTS * 3), 3);
-    this.huts.frustumCulled = false;
-    this.huts.count = 0;
-
-    const n = Math.max(1, state.dragonCount);
-    const dart = new ConeGeometry(5, 24, 3).rotateX(Math.PI / 2);
-    this.dragons = new InstancedMesh(dart, MARKER.make(), n);
-    this.reach = new InstancedMesh(new RingGeometry(0.95, 1, 128).rotateX(-Math.PI / 2), MARKER.make(), n);
-    for (const mesh of [this.dragons, this.reach]) {
-      mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(n * 3), 3);
-      const col = mesh === this.dragons ? DRAGON : DRAGON_REACH;
-      for (let k = 0; k < n; k++) col.toArray(mesh.instanceColor.array, k * 3);
-      mesh.frustumCulled = false;
-      mesh.count = state.dragonCount;
+    const n = state.dragonCount;
+    this.dragons = markers(new ConeGeometry(5, 24, 3).rotateX(Math.PI / 2), n);
+    this.reach = markers(new RingGeometry(0.95, 1, 128).rotateX(-Math.PI / 2), n);
+    for (const draw of [this.dragons, this.reach]) {
+      const col = draw === this.dragons ? DRAGON : DRAGON_REACH;
+      for (let k = 0; k < n; k++) paint(draw.data, k, col);
+      draw.count = n;
     }
   }
 
-  /** Everything to add to the scene. */
   /** The meshes to add to the stage (an instanced mesh of none cannot be drawn: a world without agents has no agents' mesh). */
   meshes(): Mesh[] {
     return [
       this.places, ...(this.state.agentCount ? [this.agents] : []), ...(this.state.animalSlots ? [this.animals] : []), ...(this.state.personSlots ? [this.folk, this.huts] : []),
       ...(this.state.dragonCount ? [this.dragons, this.reach] : []),
-    ];
+    ].map((draw) => draw.mesh);
   }
 
   /**
@@ -149,41 +137,36 @@ export class WorldView {
       this.hutModels?.place(this.state, t, focusX, focusZ, eyeDist, this.ground, ground);
       this.readFolk(t, eyeHeight); this.readHuts(t, eyeHeight);
     });
-    for (const mesh of [this.agents, this.animals, this.folk, this.huts]) {
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.instanceColor!.needsUpdate = true;
-    }
+    for (const draw of [this.agents, this.animals, this.folk, this.huts]) draw.send();
     if (this.state.dragonCount) this.readDragons(t, markerScale(eyeHeight, 24, 30));
     // Places change slowly: their stock is drawn twice a game hour, or when the scale changes.
     if (Math.abs(t - this.placesShownAt) > 1_800 || ps !== this.placesScale || ground !== this.placesGround) {
       this.readPlaces(t, ps);
       this.placesShownAt = t; this.placesScale = ps; this.placesGround = ground;
-      this.places.instanceMatrix.needsUpdate = true;
-      this.places.instanceColor!.needsUpdate = true;
+      this.places.send();
     }
     return clean;
   }
 
   private readAgents(t: number, s: number): void {
     const a = this.state.agents, alarm = this.state.minds.alarm;
-    const m = this.agents.instanceMatrix.array as Float32Array, c = this.agents.instanceColor!.array as Float32Array;
+    const d = this.agents.data;
     let frightened = 0;
     for (let i = 0; i < this.state.agentCount; i++) {
       positionAt(a, i, t, this.pos);
       const x = this.pos[0]!, z = this.pos[1]!;
-      writeMatrix(m, i, x, z, s, this.ground(x, z));
+      writeMatrix(d, i, x, z, s, this.ground(x, z));
       const mode = a.mode[i]!, act = a.act[i]!;
       const fled = alarm[i]! <= t && t - alarm[i]! < FLEE_SECONDS;
       if (fled) frightened++;
-      const col = fled ? AGENT_FLEE : act === WANDER || act >= NEEDS ? (mode === TRAVEL ? AGENT_ROAM : AGENT_IDLE) : mode === ACT ? AGENT_ACT[act]! : AGENT_ERRAND[act]!;
-      c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b;
+      paint(d, i, fled ? AGENT_FLEE : act === WANDER || act >= NEEDS ? (mode === TRAVEL ? AGENT_ROAM : AGENT_IDLE) : mode === ACT ? AGENT_ACT[act]! : AGENT_ERRAND[act]!);
     }
     this.frightened = frightened;
   }
 
   /** The living animals at `t`: a block of their kind's size (enlarged with the eye's height), turned along their leg. */
   private readAnimals(t: number, eyeHeight: number): void {
-    const st = this.state, A = st.animals, B = st.bodies, m = this.animals.instanceMatrix.array as Float32Array, c = this.animals.instanceColor!.array as Float32Array;
+    const st = this.state, A = st.animals, B = st.bodies, d = this.animals.data;
     for (let s = 0; s < SPECIES.length; s++) this.scales[s] = markerScale(eyeHeight, SPECIES[s]!.length, 5);
     let n = 0;
     for (let i = 0; i < st.animalSlots; i++) {
@@ -193,9 +176,8 @@ export class WorldView {
       const x = this.pos[0]!, z = this.pos[1]!, dx = B.x1[i]! - B.x0[i]!, dz = B.z1[i]! - B.z0[i]!;
       const mode = B.mode[i]!, flying = sp.flies && (mode === RUNNING || (mode === WALKING && movingAt(B, i, t)));
       const yaw = dx * dx + dz * dz > 1e-6 ? Math.atan2(dx, dz) : 0;
-      writeBlock(m, n, x, z, sp.length * 0.35 * k, sp.height * k, sp.length * k, this.ground(x, z) + (flying ? BIRD_ALTITUDE : 0), yaw);
-      const col = ANIMAL[s]!;
-      c[n * 3] = col.r; c[n * 3 + 1] = col.g; c[n * 3 + 2] = col.b;
+      writeBlock(d, n, x, z, sp.length * 0.35 * k, sp.height * k, sp.length * k, this.ground(x, z) + (flying ? BIRD_ALTITUDE : 0), yaw);
+      paint(d, n, ANIMAL[s]!);
       n++;
     }
     this.animals.count = n;
@@ -204,7 +186,7 @@ export class WorldView {
 
   /** The living people at `t` not drawn as figures: a post of their people's height (a child's smaller), enlarged with the eye's height. */
   private readFolk(t: number, eyeHeight: number): void {
-    const st = this.state, P = st.persons, m = this.folk.instanceMatrix.array as Float32Array, c = this.folk.instanceColor!.array as Float32Array;
+    const st = this.state, P = st.persons, d = this.folk.data;
     const k = markerScale(eyeHeight, 0.6, 4), figured = this.figures?.shown;
     let n = 0;
     for (let i = 0; i < st.clock.folkTop[0]!; i++) {
@@ -212,9 +194,8 @@ export class WorldView {
       const p = P.people[i]!, pe = PEOPLES[p]!, grown = Math.min(1, (t - P.born[i]!) / YEAR / pe.maturity);
       positionAt(st.folk, i, t, this.pos);
       const x = this.pos[0]!, z = this.pos[1]!, h = (pe.height / 1.8) * (0.45 + 0.55 * grown);
-      writeBlock(m, n, x, z, k, h * k, k, this.ground(x, z), 0);
-      const col = FOLK[p]!;
-      c[n * 3] = col.r; c[n * 3 + 1] = col.g; c[n * 3 + 2] = col.b;
+      writeBlock(d, n, x, z, k, h * k, k, this.ground(x, z), 0);
+      paint(d, n, FOLK[p]!);
       n++;
     }
     this.folk.count = n;
@@ -223,7 +204,7 @@ export class WorldView {
 
   /** The huts of the peoples' sites at `t` not drawn as models: round each site's middle (`hutSpot`), a block each of its people's shape. */
   private readHuts(t: number, eyeHeight: number): void {
-    const st = this.state, S = st.sites, m = this.huts.instanceMatrix.array as Float32Array, c = this.huts.instanceColor!.array as Float32Array;
+    const st = this.state, S = st.sites, d = this.huts.data;
     const k = markerScale(eyeHeight, 5, 4), modelled = this.hutModels?.shown;
     let n = 0;
     for (let s = 0; s < st.siteSlots && n < MAX_HUTS; s++) {
@@ -232,8 +213,8 @@ export class WorldView {
       for (let q = 0; q < S.huts[s]! && n < MAX_HUTS; q++) {
         hutSpot(S, s, q, Math.min(k, 3), this.spot);
         const x = this.spot[0]!, z = this.spot[1]!;
-        writeBlock(m, n, x, z, w * k, h * k, l * k, this.ground(x, z) + up, this.spot[2]!);
-        c[n * 3] = col.r; c[n * 3 + 1] = col.g; c[n * 3 + 2] = col.b;
+        writeBlock(d, n, x, z, w * k, h * k, l * k, this.ground(x, z) + up, this.spot[2]!);
+        paint(d, n, col);
         n++;
       }
     }
@@ -243,7 +224,7 @@ export class WorldView {
 
   /** The dragons in the air at `t`, heading along their flight, and the reach of their fright around them. */
   private readDragons(t: number, s: number): void {
-    const d = this.dragons.instanceMatrix.array as Float32Array, r = this.reach.instanceMatrix.array as Float32Array;
+    const d = this.dragons.data, r = this.reach.data;
     for (let k = 0; k < this.state.dragonCount; k++) {
       const flying = dragonAt(this.state, k, t, this.pos);
       dragonAt(this.state, k, t + 60, this.ahead);
@@ -252,29 +233,34 @@ export class WorldView {
       writeMatrix(d, k, x, z, flying ? s : 0, y + DRAGON_ALTITUDE, yaw);
       writeMatrix(r, k, x, z, flying ? this.state.dragons.radius[k]! : 0, y + 2);
     }
-    this.dragons.instanceMatrix.needsUpdate = true;
-    this.reach.instanceMatrix.needsUpdate = true;
+    this.dragons.send();
+    this.reach.send();
   }
 
   private readPlaces(t: number, s: number): void {
-    const p = this.state.places, m = this.places.instanceMatrix.array as Float32Array, c = this.places.instanceColor!.array as Float32Array;
+    const p = this.state.places, d = this.places.data;
     for (let j = 0; j < this.state.placeCount; j++) {
-      writeMatrix(m, j, p.x[j]!, p.z[j]!, s, this.ground(p.x[j]!, p.z[j]!));
+      writeMatrix(d, j, p.x[j]!, p.z[j]!, s, this.ground(p.x[j]!, p.z[j]!));
       const k = p.kind[j]!;
-      const col = CONSUMED[k] && stockAt(p, j, t) < 1 ? PLACE_EMPTY : PLACE[k]!;
-      c[j * 3] = col.r; c[j * 3 + 1] = col.g; c[j * 3 + 2] = col.b;
+      paint(d, j, CONSUMED[k] && stockAt(p, j, t) < 1 ? PLACE_EMPTY : PLACE[k]!);
     }
   }
 }
 
-/** A uniform scale, a turn about +Y (`yaw`, from +Z towards +X) and a translation, column-major, at instance `i`. */
+/** Instance `i`'s tint in a surface draw's floats (`SurfaceDraw.data`). */
+function paint(d: Float32Array, i: number, col: Color): void {
+  const o = i * INSTANCE_STRIDE + 16;
+  d[o] = col.r; d[o + 1] = col.g; d[o + 2] = col.b;
+}
+
+/** A uniform scale, a turn about +Y (`yaw`, from +Z towards +X) and a translation, column-major, at instance `i` of a surface draw's floats. */
 function writeMatrix(m: Float32Array, i: number, x: number, z: number, s: number, y = 0, yaw = 0): void {
   writeBlock(m, i, x, z, s, s, s, y, yaw);
 }
 
-/** A block `w` wide, `h` high and `l` long (x, y, z before the turn), turned by `yaw` about +Y and moved, column-major, at instance `i`. */
+/** A block `w` wide, `h` high and `l` long (x, y, z before the turn), turned by `yaw` about +Y and moved, column-major, at instance `i` of a surface draw's floats. */
 function writeBlock(m: Float32Array, i: number, x: number, z: number, w: number, h: number, l: number, y: number, yaw: number): void {
-  const o = i * 16, c = Math.cos(yaw), n = Math.sin(yaw);
+  const o = i * INSTANCE_STRIDE, c = Math.cos(yaw), n = Math.sin(yaw);
   m[o] = c * w; m[o + 1] = 0; m[o + 2] = -n * w; m[o + 3] = 0;
   m[o + 4] = 0; m[o + 5] = h; m[o + 6] = 0; m[o + 7] = 0;
   m[o + 8] = n * l; m[o + 9] = 0; m[o + 10] = c * l; m[o + 11] = 0;
