@@ -10,16 +10,19 @@
  * The hut its people are building (SITE `work`, days of work done out of its people's `hutWork`) stands at its stage:
  * the ground cleared and staked out, the footing, the frame (timber walls), the walls rising course by course, the
  * gables and the rafters, the roof laid from the eaves up, while the pile of timber or stone beside it shrinks. Its
- * builders are at it (folk.ts). Coloured per vertex: each material's colour (`MATERIAL`) times the builder's tint.
+ * builders are at it (folk.ts). Drawn by the surface: each building material is a look (looks.ts `BUILDING_LOOKS`),
+ * times the builder's tint per vertex.
  */
-import { beam, BUILDING_MAT_COUNT, BuildingMat, buildingMesh, Frame, houseShape, makeBuilding, mergeOuts, Out, roofAt, type BuildingMesh, type RGB, type TownBuilding } from '@futuremagic/settlement';
+import { beam, BuildingMat, buildingMesh, Frame, houseShape, makeBuilding, mergeOuts, Out, roofAt, type BuildingMesh, type RGB, type TownBuilding } from '@futuremagic/settlement';
 import { deriveSeed, Rng } from '@futuremagic/core';
 import type { Stage } from '@futuremagic/stage';
-import { BufferAttribute, BufferGeometry, Color, Group, Mesh } from 'three/webgpu';
+import { BufferAttribute, BufferGeometry, Color, Group, Matrix4, type Mesh } from 'three/webgpu';
 import { hutSpot, PEOPLES, siteStandsAt, type SimState } from '../sim';
 import type { Ground } from './camera';
-import { HUT_MODEL } from './materials';
+import { BUILDING_LOOKS, TURF_LOOK } from './looks';
+import { SURFACE } from './materials';
 import { NearEye } from './nearEye';
+import { SurfaceDraw } from './surface/mesh';
 
 /** How each people builds a house with the settlement package (all but the elves, whose flets are their own). */
 interface House {
@@ -37,14 +40,6 @@ const HOUSES: Readonly<Record<string, House>> = {
   halfling: { wall: 'plaster', cover: 'thatch', roof: 'hip', floorH: 2.1, pitch: 0.7 },
 };
 
-/**
- * Each material's colour (sRGB), in the order of BuildingMat (plaster, rubble, ashlar, oak, thatch, tile, slate,
- * shingle, glass), which the builder's tint multiplies (the town's textures stand behind these in MasterWorld; here a
- * colour each). Per people where theirs differs: a halfling's roof is turf.
- */
-const MATERIAL: readonly string[] = ['#ece6d6', '#8d877c', '#b4ad9e', '#b08a62', '#b39558', '#a4553b', '#5a616b', '#7a6a55', '#2a323c'];
-if (MATERIAL.length !== BUILDING_MAT_COUNT || BuildingMat.Plaster !== 0 || BuildingMat.Glass !== 8) throw new Error('huts: the colours are not in the order of the building materials');
-const TURF = '#5f7a3c';
 const COVERS = new Set<number>([BuildingMat.Thatch, BuildingMat.Tile, BuildingMat.Slate, BuildingMat.Shingle]);
 /** Tints (sRGB 0..255): bare earth, felled logs, an elf's posts and platform, its roof of bark shingles. */
 const EARTH: RGB = [168, 128, 96], LOG: RGB = [128, 102, 80], POST: RGB = [150, 120, 92], DECK: RGB = [190, 160, 120], ROOF: RGB = [200, 210, 170];
@@ -76,7 +71,8 @@ export class HutModels {
   private groundVersion = -1;
   private readonly spot = new Float64Array(3);
   private readonly near = new NearEye();
-  private readonly colours = PEOPLES.map((pe) => MATERIAL.map((hex, m) => new Color(pe.key === 'halfling' && m === BuildingMat.Thatch ? TURF : hex)));
+  /** Per people, the look of each building material (a halfling's thatch is turf). */
+  private readonly looks = PEOPLES.map((pe) => BUILDING_LOOKS.map((look, m) => (pe.key === 'halfling' && m === BuildingMat.Thatch ? TURF_LOOK : look)));
 
   /** `stage` compiles each mesh before it is drawn (a cache hit: the hut kind is warmed); `onError` hears what fails. */
   constructor(private readonly seed: number, private readonly stage: Stage, private readonly onError: (e: unknown) => void) {}
@@ -191,25 +187,28 @@ export class HutModels {
     return stage >= 1 ? whole : houseGoingUp(b, whole, origin, stage, ground);
   }
 
-  /** The parts as one mesh coloured per vertex (each material's colour times its tint, made linear). */
+  /**
+   * The parts as one mesh drawn by the surface: each vertex in its material's look (its people's), tinted by its
+   * builder's tint (sRGB 0..255, made linear), both sides drawn (a hut going up is seen into over its walls).
+   */
   private mesh(parts: readonly BuildingMesh[], p: number, origin: readonly number[]): Mesh {
-    const m = mergeMeshes(parts), n = m.mat.length, col = new Float32Array(n * 3), colours = this.colours[p]!, c = new Color();
+    const m = mergeMeshes(parts), n = m.mat.length, col = new Float32Array(n * 3), look = new Float32Array(n), looks = this.looks[p]!, c = new Color();
     for (let k = 0; k < n; k++) {
-      const base = colours[m.mat[k]!];
-      if (!base) throw new Error(`huts: no colour for building material ${m.mat[k]}`);
-      // The base colour is linear (three's Color from hex); the tint is sRGB 0..255, so made linear before it multiplies.
-      c.setRGB(m.tint[k * 3]! / 255, m.tint[k * 3 + 1]! / 255, m.tint[k * 3 + 2]! / 255, 'srgb').multiply(base);
+      const l = looks[m.mat[k]!];
+      if (l === undefined) throw new Error(`huts: no look for building material ${m.mat[k]}`);
+      look[k] = l;
+      c.setRGB(m.tint[k * 3]! / 255, m.tint[k * 3 + 1]! / 255, m.tint[k * 3 + 2]! / 255, 'srgb');
       col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
     }
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(m.position, 3));
     g.setAttribute('normal', new BufferAttribute(m.normal, 3));
     g.setAttribute('color', new BufferAttribute(col, 3));
+    g.setAttribute('look', new BufferAttribute(look, 1));
     g.setIndex(new BufferAttribute(m.index, 1));
-    g.computeBoundingSphere();
-    const mesh = new Mesh(g, HUT_MODEL.make());
-    mesh.position.set(origin[0]!, origin[1]!, origin[2]!);
-    return mesh;
+    const draw = new SurfaceDraw([{ geometry: g, twoSided: true }], 1, SURFACE.make());
+    draw.set(0, new Matrix4().makeTranslation(origin[0]!, origin[1]!, origin[2]!));
+    return draw.mesh;
   }
 }
 

@@ -8,9 +8,9 @@
  */
 import { BufferAttribute, BufferGeometry, Group, Mesh, RingGeometry, Sphere, Vector3 } from 'three/webgpu';
 import type { Stage } from '@futuremagic/stage';
-import { EDGES, MAX_LEVEL, ROOT, SIDE, TILE, tileBounds, tileId, tileIndex, type TileMesh } from '../land';
+import { DEEP_SEA, EDGES, MAX_LEVEL, ROOT, SIDE, TILE, tileBounds, tileId, tileIndex, type TileMesh } from '../land';
 import type { LandWorkers, TileAsk } from '../host/land';
-import { SEA, TERRAIN } from './materials';
+import { GROUND } from './materials';
 
 /**
  * A tile is split when the eye is within this many of its sides: a cell then stays under about 8 pixels. Coarse tiles
@@ -39,6 +39,20 @@ interface Tile {
   used: number;
 }
 
+/**
+ * The open sea round the quadtree: a ring at sea level drawn by the ground's shader, so it carries the ground's
+ * attributes: the deep sea's colour (linear, as the tiles keep it) and no plants.
+ */
+function openSea(): BufferGeometry {
+  const g = new RingGeometry(ROOT * 0.48, ROOT * 20, 96, 1).rotateX(-Math.PI / 2), n = g.getAttribute('position').count;
+  g.deleteAttribute('uv');
+  const color = new Float32Array(n * 3);
+  for (let v = 0; v < n; v++) color.set(DEEP_SEA, v * 3);
+  g.setAttribute('color', new BufferAttribute(color, 3));
+  g.setAttribute('plants', new BufferAttribute(new Float32Array(n), 1));
+  return g;
+}
+
 export class Terrain {
   readonly group = new Group();
   /** The open sea round the quadtree. */
@@ -54,7 +68,7 @@ export class Terrain {
 
   /** `onError`: the page's error surface (a tile that could not be compiled). */
   constructor(private readonly stage: Stage, private readonly workers: LandWorkers, private readonly onError: (e: unknown) => void) {
-    this.sea = new Mesh(new RingGeometry(ROOT * 0.48, ROOT * 20, 96, 1).rotateX(-Math.PI / 2), SEA.make());
+    this.sea = new Mesh(openSea(), GROUND.make());
     this.sea.position.y = -0.5;
     this.sea.frustumCulled = false;
   }
@@ -82,12 +96,12 @@ export class Terrain {
     const { x0, z0, size } = tileBounds(m.level, m.i, m.j);
     const lo = Math.max(0, m.min), hi = Math.max(0, m.max);
     g.boundingSphere = new Sphere(new Vector3(x0 + size / 2, (lo + hi) / 2, z0 + size / 2), Math.hypot(size / 2, size / 2, (hi - lo) / 2 + size / TILE));
-    const mesh = new Mesh(g, TERRAIN.make());
+    const mesh = new Mesh(g, GROUND.make());
     mesh.visible = false;
     const drop = m.positions[(SIDE * SIDE) * 3 + 1]! - m.positions[1]!;
     const t: Tile = { level: m.level, i: m.i, j: m.j, heights: m.heights, min: lo, max: hi, mesh, drop: -drop, coarser: [0, 0, 0, 0], ready: false, used: this.frame };
     this.tiles.set(id, t);
-    // Its shader is the terrain kind's, warmed before the first frame: compiling it here is a cache hit.
+    // Its shader is the ground kind's, warmed before the first frame: compiling it here is a cache hit.
     this.stage.prepare(mesh).then(() => {
       if (this.tiles.get(id) !== t) return;
       t.ready = true;

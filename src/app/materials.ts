@@ -1,13 +1,25 @@
 /**
- * The view's material registry: every material it draws with is a kind here, so the Stage's warm-up knows every
- * shader before the first frame (@futuremagic/stage). The ground (its colours baked per vertex by the land workers,
- * the living fields laid over them), the open sea beyond it, markers for agents and places, and the huts' models.
+ * The view's shaders (docs/SHADERS.md): every material it draws with is one of these kinds, so the set of shaders is
+ * fixed and small (the guard `material` in tools/guards/rules.json fails on a material made anywhere else).
+ *
+ * - The ground: the land's tiles and the open sea beyond them, coloured per vertex, the living fields and their
+ *   woods laid over the soil.
+ * - The surface: every solid thing (markers, huts, and later trees, people and animals), one shader whatever it
+ *   is: what a thing looks like is a row of the look table (looks.ts), where it stands an instance (surface/mesh.ts).
+ *
+ * The people near the eye are Actors' crowd figures, drawn with Actors' own material (figures.ts), one shader for all
+ * of them, until Actors draws through the surface.
  */
 import { Kinds } from '@futuremagic/stage';
 import { woodsFromAfar } from '@futuremagic/vegetation/node';
-import { attribute, cameraViewMatrix, float, mix, normalize, normalWorld, positionWorld, texture, vec4, vertexColor } from 'three/tsl';
-import { BufferGeometry, Color, DataTexture, DoubleSide, Float32BufferAttribute, LinearFilter, MeshStandardNodeMaterial, RGBAFormat, SRGBColorSpace, UnsignedByteType } from 'three/webgpu';
-import { DEEP_SEA, FIELD_CELL, MAP_SIZE } from '../land';
+import { attribute, cameraPosition, cameraViewMatrix, clamp, float, max, mix, normalize, normalWorld, positionWorld, texture, uniform, vec4, vertexColor } from 'three/tsl';
+import { BufferGeometry, DataTexture, Float32BufferAttribute, LinearFilter, MeshStandardNodeMaterial, RGBAFormat, SRGBColorSpace, UnsignedByteType } from 'three/webgpu';
+import { FIELD_CELL, MAP_SIZE } from '../land';
+import { LOOKS } from './looks';
+import { BoneTable } from './surface/bones';
+import { INSTANCE_ATTRIBUTES, SURFACE_ATTRIBUTES } from './surface/mesh';
+import { surfaceMaterial } from './surface/surface';
+import { albedoArray } from './surface/textures';
 
 const NO_SHADOW = { cast: false, receive: false } as const;
 
@@ -37,33 +49,39 @@ function fieldTexture(): DataTexture {
 export const FIELD_TEXTURES = { ground: fieldTexture(), crowns: fieldTexture() };
 /** The trees' spacing in the woods drawn on the ground, metres. */
 const TREE_SPACING = 7;
+/**
+ * Where the woods painted on the ground begin, by horizontal distance from the eye (m): none nearer than `start`,
+ * all from `start + width` on (the 3D trees stand nearer). Until there are 3D trees, from the eye on.
+ */
+export const PAINTED_WOODS = { start: uniform(0), width: uniform(1) };
 
 /**
- * The ground and the sea over it: lit, coloured per vertex (src/land/tile.ts paints them); where a vertex is soil
- * (its `plants`), the fields' ground layer instead, and their woods over it, crown by crown, as many as the canopy
- * covers (@futuremagic/vegetation `woodsFromAfar`: every spot of a jittered lattice has a seeded threshold, and a
- * tree stands there while the cover is above it, so the woods grow at their edges and none moves).
+ * The ground: the land's tiles and the sea round them, lit, coloured per vertex (src/land/tile.ts paints them; the
+ * open sea carries its deep colour); where a vertex is soil (its `plants`), the fields' ground layer instead, and
+ * their woods over it, crown by crown, as many as the canopy covers (@futuremagic/vegetation `woodsFromAfar`: every
+ * spot of a jittered lattice has a seeded threshold, and a tree stands there while the cover is above it, so the
+ * woods grow at their edges and none moves), from PAINTED_WOODS on.
  */
-export const TERRAIN = KINDS.define('terrain', ['position', 'normal', 'color', 'plants'], () => {
+export const GROUND = KINDS.define('ground', ['position', 'normal', 'color', 'plants'], () => {
   const m = new MeshStandardNodeMaterial({ roughness: 0.92, metalness: 0 });
   const at = positionWorld.xz.div(MAP_SIZE).add(0.5);
   const ground = texture(FIELD_TEXTURES.ground, at), crowns = texture(FIELD_TEXTURES.crowns, at);
   const living = attribute<'float'>('plants', 'float').mul(ground.a);
   const floor = mix(vertexColor().rgb, ground.rgb, living);
-  const woods = woodsFromAfar(floor, crowns.rgb, crowns.a.mul(living), float(TREE_SPACING), positionWorld);
+  const far = positionWorld.xz.sub(cameraPosition.xz).length().sub(PAINTED_WOODS.start).div(max(PAINTED_WOODS.width, float(1e-3)));
+  const woods = woodsFromAfar(floor, crowns.rgb, crowns.a.mul(living).mul(clamp(far, 0, 1)), float(TREE_SPACING), positionWorld);
   m.colorNode = woods.color;
   m.normalNode = normalize(cameraViewMatrix.mul(vec4(normalize(normalWorld.add(woods.bump.mul(0.9))), 0)).xyz);
   return m;
 }, NO_SHADOW);
 
-/** The open sea beyond the ground's tiles, in the colour of the deep sea on them (linear, as the tiles keep it). */
-export const SEA = KINDS.define('sea', ['position', 'normal'], () => new MeshStandardNodeMaterial({ color: new Color(...DEEP_SEA), roughness: 0.92, metalness: 0 }), NO_SHADOW);
-
-/** Markers (agents, places): plain lit shapes coloured per instance. */
-export const MARKER = KINDS.define('marker', ['position', 'normal'], () => new MeshStandardNodeMaterial({ roughness: 0.7, metalness: 0 }), NO_SHADOW);
+/** The bone table the surface's skinned things pose from (none in the view yet: every instance is rigid, row 0). */
+export const BONES = new BoneTable();
+/** The albedo array's pictures are painted from this seed (the same for every world: they are materials, not land). */
+const ALBEDO_SEED = 1;
 
 /**
- * The huts' models near the eye (huts.ts): lit, coloured per vertex (each building material's colour times its tint),
- * both sides drawn (a hut going up is seen into over its walls).
+ * The surface: every solid thing (surface/surface.ts). Built when its first mesh is added (`late`: a stand-in of the
+ * warm-up would have none of its instance attributes, and so be another shader).
  */
-export const HUT_MODEL = KINDS.define('hut', ['position', 'normal', 'color'], () => new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: DoubleSide }), NO_SHADOW);
+export const SURFACE = KINDS.define('surface', [...SURFACE_ATTRIBUTES, ...INSTANCE_ATTRIBUTES], () => surfaceMaterial(LOOKS.texture, BONES.texture, albedoArray(ALBEDO_SEED)), NO_SHADOW, true);

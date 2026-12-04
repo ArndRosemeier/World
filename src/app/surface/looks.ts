@@ -3,7 +3,7 @@
  * (surface.ts), and what it looks like is a row of numbers in the look table, a data texture the shader reads by
  * the look's number. A new look is a new row, never a new shader.
  *
- * A row: colour, roughness, metal, clear coat, sheen, emissive, an alpha cut, a layer of the albedo array and up to
+ * A row: colour, roughness, metal, clear coat, sheen, emissive, wind sway, an alpha cut, a layer of the albedo array and up to
  * PATTERNS pattern layers (an opcode and its numbers: what AssetGenerator's specs call `pattern`), which the shader
  * runs in a loop.
  */
@@ -46,6 +46,12 @@ export interface Look {
   readonly sheen?: number;
   /** sRGB emissive colour; black by default. */
   readonly emissive?: string;
+  /**
+   * How much the wind sways it (0: still), times each vertex's own weight (mesh.ts `sway`: 0 at a trunk's foot, 1 at a
+   * twig's tip): the surface moves a swaying vertex sideways, more the higher it is over its thing's origin, in a
+   * breeze that differs from thing to thing.
+   */
+  readonly sway?: number;
   /** Fragments with the albedo layer's alpha below this are cut away (leaves, hair cards); 0: never. */
   readonly alphaCut?: number;
   /** The layer of the albedo array (textures.ts) this look reads, and how often it repeats per uv unit. */
@@ -98,7 +104,7 @@ export class LookTable {
     const put = (texel: number, v: readonly number[]): void => { this.data.set(v, (id * ROW + texel) * 4); };
     put(0, [...srgbToLinear(l.color), l.roughness]);
     put(1, [l.metal ?? 0, l.clearcoat ?? 0, l.sheen ?? 0, l.alphaCut ?? 0]);
-    put(2, [...srgbToLinear(l.emissive ?? '#000000'), 0]);
+    put(2, [...srgbToLinear(l.emissive ?? '#000000'), l.sway ?? 0]);
     put(3, [l.albedo ?? -1, l.uvScale ?? 1, 0, 0]);
     (l.patterns ?? []).forEach((p, k) => {
       put(4 + 2 * k, [OP[p.op], p.scale, p.strength, p.rough ?? -1]);

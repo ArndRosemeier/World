@@ -8,7 +8,7 @@ shader per *job*, not per *look*: surface, ground, blended, depth, sky, blur, AO
 
 | Piece | File | What it does |
 | --- | --- | --- |
-| Look table | `looks.ts` | Each look is a row of a float texture: colour, roughness, metal, clear coat, sheen, emissive, alpha cut, an albedo layer, up to 4 pattern layers (an opcode and its numbers). A new look is a row, never a shader. |
+| Look table | `looks.ts` | Each look is a row of a float texture: colour, roughness, metal, clear coat, sheen, emissive, wind sway, alpha cut, an albedo layer, up to 4 pattern layers (an opcode and its numbers). A new look is a row, never a shader. |
 | Patterns | `patterns.ts` | The pattern layers' masks (fbm, moss, strata, cells, stripes): one function for the surface (picked by opcode at run time) and for per-look materials. |
 | Albedo array | `textures.ts` | Every picture is a layer of one 2D array texture, read by number. |
 | Bone table | `bones.ts` | Every skeleton's pose as rows of a float texture; an instance names its first row. No SkinnedMesh. |
@@ -35,6 +35,29 @@ Measured on Arnd's PC (2026-12-04: WebGPU, NVIDIA Blackwell, 2802×1932; frames 
 On a real GPU the one big shader costs nothing visible: the frame is half as long, mostly from far fewer draws. The
 cloud's software GPU (SwiftShader) runs every branch of the pattern loop for every pixel and makes the surface look
 1.5× slower there (1.7 s against 1.1 s a frame); its frame times say nothing about a graphics card.
+
+## The view on the set (2026-12-04)
+
+World's view draws with three material shaders and three's output transform, whatever is in sight:
+
+| Shader | Kind | Draws |
+| --- | --- | --- |
+| ground | `GROUND` (`src/app/materials.ts`) | the land's tiles and the open sea (the sea carries the ground's attributes: its colour, no plants) |
+| surface | `SURFACE` (`src/app/materials.ts`, `src/app/surface/`) | every marker (agents, places, animals, people and huts far off, dragons) and the huts near the eye; their looks in `src/app/looks.ts` |
+| crowd figure | Actors' own (`src/app/figures.ts`) | the people near the eye: one table-driven shader for every kind of body (open: whether it moves onto the surface) |
+| outputColorTransform | three's | tone mapping and sRGB |
+
+Census in a village up close (seed 1, year 6, `npm run check:shaders`, SwiftShader): before, 10 builds (terrain, sea
+twice, hut, marker four times alike, crowd figure, the output transform); after, 4, none built twice.
+
+Held by two checks: the guard `material` (tools/guards/rules.json) fails on a material made outside `materials.ts`,
+`surface/surface.ts` and `figures.ts` (the bench excepted); `npm run check:shaders` opens the view in a village and
+fails on a shader outside the set or one built twice alike (a slow check, about 4 minutes on SwiftShader).
+
+What the surface gives a new thing without a new shader: a look row (colour, roughness, metal, clear coat, sheen,
+emissive, wind sway, alpha cut, an albedo layer, 4 pattern layers), per-vertex colour, look and wind weight (`sway`),
+per-instance matrix, tint and skeleton, and back faces as triangles of their own (`Piece.twoSided`; a double-sided
+material would be another shader).
 
 ## Traps
 

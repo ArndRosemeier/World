@@ -5,21 +5,19 @@
  *   npm run dev &            # the view must be served (cross-origin isolated)
  *   npm run shot -- "http://localhost:5300/?eye=0,0,3000&speed=100" shots/x.png 20000
  *
- * WebGPU without a GPU: Chromium's SwiftShader, through Vulkan. Other flag sets give a device that is lost after a
- * few frames (measured in the cloud container, 2026-12-03). CHROMIUM_PATH picks the browser binary.
+ * The browser: browser.mjs (SwiftShader's WebGPU without a GPU).
  */
-import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
+import { openBrowser } from './browser.mjs';
 
 const url = process.argv[2] ?? 'http://localhost:5300/';
 const out = process.argv[3] ?? 'shots/view.png';
 const wait = Number(process.argv[4] ?? 15000);
 /** Device pixel ratio: 2 for a picture a person will look at. */
 const scale = Number(process.env.SHOT_SCALE ?? 1);
-const SWIFTSHADER_WEBGPU = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-angle=vulkan', '--enable-unsafe-swiftshader'];
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: SWIFTSHADER_WEBGPU });
+const browser = await openBrowser();
 let failed = false;
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: scale });
