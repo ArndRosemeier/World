@@ -1,0 +1,79 @@
+/**
+ * The woods near the eye (src/app/woods.ts): where the trees and shrubs stand, from the simulation's canopy.
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { isTree, NEAR_SPACING, placeWoods, WOOD_KINDS, WOODS_STRIDE, WoodsNoise, cleared, type WoodsFields, type WoodsGround, type WoodsSite } from '../src/app/woods';
+import { BROADLEAF, GUILDS, HEATH, PINE } from '../src/sim';
+
+/** A square of 8 × 8 hectares: one cover everywhere unless `cell` sets it per cell. */
+const n = 8, CELL = 100, SIZE = n * CELL;
+function world(cover: (k: number, g: number) => number, tilled = 0): { fields: WoodsFields; site: WoodsSite } {
+  const N = n * n, fill = (v: number): Float32Array => new Float32Array(N).fill(v);
+  const c = new Float32Array(N * GUILDS);
+  for (let k = 0; k < N; k++) for (let g = 0; g < GUILDS; g++) c[k * GUILDS + g] = cover(k, g);
+  return { fields: { cover: c, tilled: fill(tilled) }, site: { n, cell: CELL, size: SIZE, temperature: fill(9), moisture: fill(0.6), soil: fill(1) } };
+}
+const flat: WoodsGround = { height: () => 10, soil: () => 1 };
+const noise = new WoodsNoise(7);
+
+/** Trees and shrubs in a record set. */
+function count(d: Float32Array): { trees: number; shrubs: number } {
+  let trees = 0, shrubs = 0;
+  for (let r = 0; r < d.length; r += WOODS_STRIDE) if (isTree(d[r + 5]!)) trees++; else shrubs++;
+  return { trees, shrubs };
+}
+
+test('woods: a closed wood is thick with trees, open grass has none', () => {
+  const wood = world((_, g) => (g === BROADLEAF ? 0.9 : 0)), grass = world(() => 0);
+  const t = count(placeWoods(noise, wood.fields, wood.site, flat, -200, -200, 400, NEAR_SPACING)).trees / 16; // per hectare
+  assert.ok(t > 120 && t < 400, `a closed wood has ${t} trees a hectare`);
+  assert.equal(placeWoods(noise, grass.fields, grass.site, flat, -200, -200, 400, NEAR_SPACING).length, 0);
+});
+
+test('woods: more canopy, more trees, and every tree of the thinner wood still stands', () => {
+  const at = (c: number) => world((_, g) => (g === BROADLEAF ? c : 0));
+  const key = (d: Float32Array) => { const s = new Set<string>(); for (let r = 0; r < d.length; r += WOODS_STRIDE) if (isTree(d[r + 5]!)) s.add(`${d[r]},${d[r + 2]}`); return s; };
+  const thin = at(0.3), thick = at(0.7);
+  const a = key(placeWoods(noise, thin.fields, thin.site, flat, -128, -128, 256, NEAR_SPACING));
+  const b = key(placeWoods(noise, thick.fields, thick.site, flat, -128, -128, 256, NEAR_SPACING));
+  assert.ok(b.size > a.size * 1.5, `${a.size} trees at 0.3 canopy, ${b.size} at 0.7`);
+  for (const k of a) assert.ok(b.has(k), `the tree at ${k} is gone as the wood thickened`);
+});
+
+test('woods: squares agree where they overlap', () => {
+  const w = world((k, g) => (g === BROADLEAF ? 0.2 + 0.08 * (k % n) : g === HEATH ? 0.3 : 0));
+  const whole = placeWoods(noise, w.fields, w.site, flat, 0, 0, 128, NEAR_SPACING);
+  const parts = [0, 64].flatMap((x) => [0, 64].map((z) => placeWoods(noise, w.fields, w.site, flat, x, z, 64, NEAR_SPACING)));
+  const rows = (d: Float32Array) => Array.from({ length: d.length / WOODS_STRIDE }, (_, r) => Array.from(d.subarray(r * WOODS_STRIDE, (r + 1) * WOODS_STRIDE)).join(',')).sort();
+  assert.deepEqual(rows(parts.reduce((a, b) => Float32Array.from([...a, ...b]))), rows(whole));
+});
+
+test('woods: every tree a pine where the pine guild grows, shrubs on the heath, nothing off the soil or on tilled land', () => {
+  const pines = world((_, g) => (g === PINE ? 0.8 : 0)), heath = world((_, g) => (g === HEATH ? 0.6 : 0));
+  const d = placeWoods(noise, pines.fields, pines.site, flat, -100, -100, 200, NEAR_SPACING);
+  for (let r = 0; r < d.length; r += WOODS_STRIDE) if (isTree(d[r + 5]!)) assert.equal(WOOD_KINDS[d[r + 5]!]!.species, 'pine');
+  const h = count(placeWoods(noise, heath.fields, heath.site, flat, -100, -100, 200, NEAR_SPACING));
+  assert.ok(h.shrubs > 50 && h.trees === 0, `the heath has ${h.shrubs} shrubs and ${h.trees} trees`);
+  const water: WoodsGround = { height: () => 0, soil: () => 0 }, tilled = world((_, g) => (g === BROADLEAF ? 0.9 : 0), 1);
+  assert.equal(placeWoods(noise, pines.fields, pines.site, water, -100, -100, 200, NEAR_SPACING).length, 0);
+  assert.equal(placeWoods(noise, tilled.fields, tilled.site, flat, -100, -100, 200, NEAR_SPACING).length, 0);
+});
+
+test('woods: far squares hold fewer, bigger trees and no shrubs', () => {
+  const w = world((_, g) => (g === BROADLEAF ? 0.5 : g === HEATH ? 0.5 : 0));
+  const near = placeWoods(noise, w.fields, w.site, flat, -256, -256, 512, NEAR_SPACING), far = placeWoods(noise, w.fields, w.site, flat, -256, -256, 512, 16);
+  const f = count(far), nr = count(near);
+  assert.equal(f.shrubs, 0);
+  assert.ok(f.trees < nr.trees / 4 && f.trees > nr.trees / 40, `${nr.trees} near trees, ${f.trees} far`);
+  let big = 0;
+  for (let r = 0; r < far.length; r += WOODS_STRIDE) big += far[r + 3]!;
+  assert.ok(big / f.trees > 1, 'far trees stand for several and are bigger');
+});
+
+test('woods: plants keep out of a camp\'s clearings, trees further than shrubs', () => {
+  const circles = [0, 0, 4];
+  assert.ok(cleared(circles, 6, 0, 0), 'a tree 2 m off a hut keeps its crown away');
+  assert.ok(!cleared(circles, 6, 0, WOOD_KINDS.length - 1), 'a shrub 2 m off a hut may stand');
+  assert.ok(!cleared(circles, 9, 0, 0));
+});
