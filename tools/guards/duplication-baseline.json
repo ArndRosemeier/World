@@ -14,5 +14,17 @@
   {
     "key": "same name: world/host/node.ts#post + world/host/web.ts#post",
     "reason": "The two platform adapters of the one ThreadHandle interface (sim/pool.ts): Node's worker_threads Worker and the browser's Worker have different event APIs, so each host wraps its own."
+  },
+  {
+    "key": "idiom: [.hypot .x .z Math] in land/land.ts + land/landforms.ts + land/volcano.ts",
+    "reason": "Distance from a point to a spot (x, z) inside the shared land package (@futuremagic/land, moved from MasterWorld, baselined there too). Not World's code."
+  },
+  {
+    "key": "idiom: [.hypot .x .z Math] in land/landforms.ts + land/spiral.ts + land/volcano.ts",
+    "reason": "Distance from a point to a spot (x, z) inside the shared land package (@futuremagic/land, moved from MasterWorld, baselined there too). Not World's code."
+  },
+  {
+    "key": "idiom: [.meta .url] in world/host/land.ts + world/host/node.ts + world/host/web.ts",
+    "reason": "`new Worker(new URL('./x.ts', import.meta.url))`: Vite (and Node's worker_threads) find a worker's module only from the literal at the call, so each host that starts a kind of worker writes it."
   }
 ]

@@ -1,18 +1,21 @@
 /**
- * Genesis: a new world from a seed. For M0 the land is a flat square (M1 brings the peninsula); the places where
- * needs are met lie in seeded clusters, and the agents start in bands of a few dozen.
+ * Genesis: a new world from a seed. The land is the peninsula (src/land): the places where needs are met lie on its
+ * dry land in seeded clusters (water by its rivers and lakes), and the agents start in bands of a few dozen on it.
  */
 import { Noise } from '@futuremagic/core';
-import { FATIGUE, HOURS_TO_FULL, HUNGER, NEEDS, THIRST } from './needs';
+import { MAP_SIZE, worldLand, type WorldLand } from '../land/world';
+import { FATIGUE, HOURS_TO_FULL, HUNGER, NEED_NAMES, NEEDS, THIRST } from './needs';
 import { SALT, worldRandom } from './random';
 import { DAY, HOUR } from './time';
 import { befriend } from './mind/memory';
 import { IDLE, mutable, NONE, ownMind, placeDistance2, RELATIONS, rewake, SimState, TRAITS, WANDER } from './state';
 
+export { MAP_SIZE };
+
 export interface GenesisOptions {
   seed: number;
   agents: number;
-  /** Side of the square map, metres (Arnd: 24 km). */
+  /** Side of the square map the peninsula fills, metres (Arnd: 24 km). */
   size?: number;
   /** In SharedArrayBuffers, for worker threads. */
   shared?: boolean;
@@ -28,20 +31,32 @@ export interface DragonFlight {
   radius: number;
 }
 
-export const MAP_SIZE = 24_000;
-
-/** Per kind of place (needs.ts): how many per square kilometre, how many at once, stock, regrowth per day. */
+/**
+ * Per kind of place (needs.ts): how many per square kilometre of the peninsula's land, how many at once, stock,
+ * regrowth per day, the scale of its clusters, and how near running water or a lake it lies (metres; 0: anywhere).
+ */
 const PLACE_KINDS = [
-  { need: THIRST, perKm2: 0.55, cap: 8, stock: Infinity, regrowPerDay: 0, scale: 5_000 },
-  { need: HUNGER, perKm2: 3.5, cap: 4, stock: 12, regrowPerDay: 10, scale: 2_500 },
-  { need: FATIGUE, perKm2: 1.4, cap: 6, stock: Infinity, regrowPerDay: 0, scale: 4_000 },
+  { need: THIRST, perKm2: 1.1, cap: 8, stock: Infinity, regrowPerDay: 0, scale: 5_000, water: 200 },
+  { need: HUNGER, perKm2: 7, cap: 4, stock: 12, regrowPerDay: 10, scale: 2_500, water: 0 },
+  { need: FATIGUE, perKm2: 2.8, cap: 6, stock: Infinity, regrowPerDay: 0, scale: 4_000, water: 0 },
 ] as const;
+
+/** Draws of a spot for a place or a band before genesis gives up on the land (loudly). */
+const MAX_TRIES = 20_000;
+
+/** Square kilometres of the peninsula's dry land in the map, counted on a 250 m grid. */
+export function landArea(w: WorldLand): number {
+  const n = Math.round(w.size / 250), step = w.size / n, h = w.size / 2;
+  let dry = 0;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (w.onPeninsula(-h + (i + 0.5) * step, -h + (j + 0.5) * step)) dry++;
+  return (dry * step * step) / 1e6;
+}
 
 /** Agents per band (contiguous ids). */
 export const BAND = 25;
 
 export function genesis(o: GenesisOptions): SimState {
-  const size = o.size ?? MAP_SIZE, seed = o.seed >>> 0, km2 = (size / 1000) ** 2;
+  const size = o.size ?? MAP_SIZE, seed = o.seed >>> 0, land = worldLand(seed, size), km2 = landArea(land);
   const counts = PLACE_KINDS.map((k) => Math.round(k.perKm2 * km2));
   const placeCount = counts.reduce((s, c) => s + c, 0);
   const dragons = o.dragons ?? [];
@@ -53,21 +68,29 @@ export function genesis(o: GenesisOptions): SimState {
   });
   const half = size / 2;
   let draw = 0;
-  const rnd = (): number => worldRandom(seed, SALT.genesis, draw++, 0);
+  const roll = (): number => worldRandom(seed, SALT.genesis, draw++, 0);
+
+  /** A spot on the peninsula's dry land (and by water, if asked), or a loud error if the land has none. */
+  const spot = (what: string, water: number, accept: (x: number, z: number) => boolean): [number, number] => {
+    for (let tries = 0; tries < MAX_TRIES; tries++) {
+      const x = (roll() * 2 - 1) * half, z = (roll() * 2 - 1) * half;
+      if (land.onPeninsula(x, z) && (!water || land.byWater(x, z, water)) && accept(x, z)) return [x, z];
+    }
+    throw new Error(`genesis: no spot for ${what} on the peninsula of seed ${seed} (${size} m) in ${MAX_TRIES} tries`);
+  };
 
   // Places: rejection sampling against a noise field per kind, so springs, berry patches and shelters each cluster.
   let j = 0;
   PLACE_KINDS.forEach((k, ki) => {
     const noise = new Noise(seed ^ (0x9e37 * (ki + 1)));
     for (let c = 0; c < counts[ki]!; c++, j++) {
-      let x = 0, z = 0;
-      for (let tries = 0; ; tries++) {
-        x = (rnd() * 2 - 1) * half; z = (rnd() * 2 - 1) * half;
+      let tries = 0;
+      const [x, z] = spot(`a place to meet ${NEED_NAMES[k.need]}`, k.water, (x, z) => {
         const dense = 0.15 + 0.85 * Math.max(0, noise.fbm2(x / k.scale, z / k.scale, 3) * 0.5 + 0.5);
-        if (rnd() < dense || tries > 50) break;
-      }
+        return roll() < dense || ++tries > 50;
+      });
       p.x[j] = x; p.z[j] = z; p.kind[j] = k.need; p.cap[j] = k.cap; p.claims[j] = 0;
-      p.stock[j] = Number.isFinite(k.stock) ? k.stock * (0.5 + 0.5 * rnd()) : Infinity;
+      p.stock[j] = Number.isFinite(k.stock) ? k.stock * (0.5 + 0.5 * roll()) : Infinity;
       p.stockMax[j] = k.stock; p.stockAt[j] = 0; p.regrow[j] = k.regrowPerDay / 86_400;
     }
   });
@@ -78,38 +101,42 @@ export function genesis(o: GenesisOptions): SimState {
   const known = new Int32Array(NEEDS);
   for (let i = 0; i < o.agents; i++) {
     if (i % BAND === 0) {
-      bx = (rnd() * 2 - 1) * half * 0.9; bz = (rnd() * 2 - 1) * half * 0.9;
+      [bx, bz] = spot('a band', 0, () => true);
       for (let k = 0; k < NEEDS; k++) known[k] = nearest(state, k, bx, bz);
     }
-    const r = 150 * Math.sqrt(rnd()), ang = 2 * Math.PI * rnd();
-    const x = bx + r * Math.cos(ang), z = bz + r * Math.sin(ang);
+    // Round the band's middle, on land (a band on a cape keeps to it; one that finds none stands at the middle).
+    let x = bx, z = bz;
+    for (let tries = 0; tries < 64; tries++) {
+      const r = 150 * Math.sqrt(roll()), ang = 2 * Math.PI * roll();
+      if (land.onPeninsula(bx + r * Math.cos(ang), bz + r * Math.sin(ang))) { x = bx + r * Math.cos(ang); z = bz + r * Math.sin(ang); break; }
+    }
     a.x0[i] = x; a.z0[i] = z; a.t0[i] = 0; a.x1[i] = x; a.z1[i] = z; a.t1[i] = 0;
-    a.due[i] = 600 * rnd();
+    a.due[i] = 600 * roll();
     a.mode[i] = IDLE; a.act[i] = WANDER; a.target[i] = NONE; a.refused[i] = NONE; a.thinks[i] = 0;
     a.band[i] = Math.floor(i / BAND);
-    a.speed[i] = 1.1 + 0.4 * rnd();
+    a.speed[i] = 1.1 + 0.4 * roll();
     for (let k = 0; k < NEEDS; k++) {
-      a.needRate[i * NEEDS + k] = 0.85 + 0.3 * rnd();
-      a.needAt[i * NEEDS + k] = -rnd() * 0.7 * HOURS_TO_FULL[k]! * HOUR;
+      a.needRate[i * NEEDS + k] = 0.85 + 0.3 * roll();
+      a.needAt[i * NEEDS + k] = -roll() * 0.7 * HOURS_TO_FULL[k]! * HOUR;
       a.known[i * NEEDS + k] = known[k]!;
       mind.planPlace[i * NEEDS + k] = known[k]!;
       mind.heard[i * NEEDS + k] = NONE;
     }
     // The slow layers start spread over their periods, so they do not all think in the first tick.
-    mind.nextPlan[i] = 6 * HOUR * rnd();
-    mind.nextSocial[i] = 2.4 * HOUR * rnd();
-    mind.nextReflect[i] = 7 * DAY * rnd();
+    mind.nextPlan[i] = 6 * HOUR * roll();
+    mind.nextSocial[i] = 2.4 * HOUR * roll();
+    mind.nextReflect[i] = 7 * DAY * roll();
     mind.alarm[i] = -Infinity;
     mind.askedAt[i] = -1;
     rewake(mind, a.due, i);
-    for (let k = 0; k < TRAITS; k++) mind.traits[i * TRAITS + k] = 0.2 + 0.6 * rnd();
+    for (let k = 0; k < TRAITS; k++) mind.traits[i * TRAITS + k] = 0.2 + 0.6 * roll();
     for (let r = 0; r < RELATIONS; r++) mind.relId[i * RELATIONS + r] = NONE;
   }
   // Everyone starts knowing a few of its band, a little.
   for (let i = 0; i < o.agents; i++) {
     const band0 = a.band[i]! * BAND, size = Math.min(BAND, o.agents - band0);
     for (let n = 0; n < 4 && size > 1; n++) {
-      const other = band0 + Math.floor(rnd() * size);
+      const other = band0 + Math.floor(roll() * size);
       if (other !== i) befriend(mind, i, other, 0.3, 0);
     }
   }

@@ -7,8 +7,9 @@ landing that adds, moves or deletes a seam updates its row in the same commit. B
 
 | Folder | What | May import | Guard |
 | --- | --- | --- | --- |
-| `src/sim` | the simulation: state, think, commit, pools. Pure: no three.js, no DOM, no `node:` | `@futuremagic/core` | rules.json layers |
-| `src/host` | makes threads for the simulation: `node.ts` (worker_threads), the web host (Web Workers) | `src/sim` | rules.json layers |
+| `src/sim` | the simulation: state, think, commit, pools. Pure: no three.js, no DOM, no `node:` | `@futuremagic/core`, `src/land` | rules.json layers |
+| `src/land` | the world's land: the peninsula, the land on it, the view's ground tiles. Pure | `@futuremagic/core`, `@futuremagic/land` | rules.json layers |
+| `src/host` | makes threads: for the simulation (`node.ts` worker_threads, the web host's Web Workers) and the land workers | `src/sim`, `src/land` | rules.json layers |
 | `src/app` | the browser view | everything but `node:` | rules.json layers |
 | `tools/` | headless runner, guards, the Toolbox finders | anything | |
 
@@ -51,7 +52,13 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
 | layer 1, reflex | `src/sim/mind/reflex.ts` `Reflexes` | visual only: separation and heading for agents near the eye |
 | world events | `src/sim/events.ts` `applyDragons`, `dragonStorm` | the testbed's dragons: everyone within the radius takes fright, runs, replans |
 | the testbed | `tools/sim/headless.ts` (`npm run testbed`) | per-layer costs, wall per day, slowest tick, deliberation wait; `--check` against docs/CHECKS.md |
-| a new world | `src/sim/genesis.ts` `genesis` | flat 24 km square in M0; places in seeded clusters; agents in bands of ~25 that know the nearest place of each kind |
+| a new world | `src/sim/genesis.ts` `genesis` | places in seeded clusters on the peninsula's dry land (per km² of it), springs within 200 m of a river or lake; agents in bands of ~25 on land that know the nearest place of each kind; a loud error if the land has no room |
+| the land of a seed | `src/land/world.ts` `worldLand` → `WorldLand` | one per seed and thread; `land` (its `height`, `biomeAt`, `hydro`), `onPeninsula` (dry, in the map, south of the neck: where the simulation lives), `byWater` |
+| the land's shape | `src/land/shape.ts` `WORLD_SHAPE`, `WORLD_HYDRO` | `@futuremagic/land` data: biomes, landforms, kinds; drainage of 500 m cells, rivers from 15 km² |
+| the peninsula | `@futuremagic/land` `peninsula` (in `WorldLand`) | 24 km, neck 1.8 km wide with a ridge across it (saddle 460–1,280 m on seeds 1–5) |
+| the view's ground | `src/land/tile.ts` `buildTile`, `groundHeight` | quadtree over 131 km, 64×64 cells a tile, levels 0–8 (8 m cells); the full land within 18 km of the middle, the land's big shape alone past 24 km (no water traced out there); the sea drawn flat at 0, coloured by depth |
+| land workers | `src/host/land.ts` `LandWorkers`, `src/host/land.worker.ts` | up to 4 Web Workers build tiles in the order the view wants them |
+| the ground in the view | `src/app/terrain.ts` `Terrain` | picks tiles by distance (split within 2 sides), draws a parent until all four children are built, stitches a fine edge to a coarser neighbour; `drawnHeight` (markers, the eye) reads the finest tile built |
 | where an agent is | `src/sim/state.ts` `positionAt` | a leg (x0, z0, t0) → (x1, z1, t1) in closed form |
 | needs | `src/sim/needs.ts` `needLevel` | closed form from `needAt` and `needRate`; place kind = need index |
 | room at a place | `src/sim/state.ts` `hasRoom`, `stockAt` | capacity, and for consumed kinds the stock in closed form |
@@ -65,7 +72,7 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
 | threads | `src/host/node.ts` `nodePool`, `src/host/web.ts` `webPool` | Node workers run the TS source through tsx; Web Workers are bundled by Vite (nested in the simulation worker) |
 | the simulation worker | `src/host/sim.worker.ts`, started by `startWorld` (`src/host/web.ts`) | makes the world, thinks shard 0, commits, runs up to the view's target and sleeps |
 | view ↔ simulation | `src/host/link.ts` `Link` | shared block: the target time, the stats, a sequence counter (odd while a commit writes) for `readConsistent` |
-| the eye | `src/app/camera.ts` `EagleCamera` | zoom to the cursor from 4 m to 60 km, pan by grabbing the ground, turn and tilt |
+| the eye | `src/app/camera.ts` `EagleCamera` | zoom to the cursor from 4 m to 60 km (about 55 km across), pan by grabbing the ground (a ray marched over the drawn ground), turn and tilt; keeps above the ground |
 | what is drawn | `src/app/view.ts` `WorldView` | agents and places as instanced markers, sized by `markerScale` to stay a few pixels wide; dragons as a dart with a ring for their reach; agents running from one in red |
 | materials | `src/app/materials.ts` `KINDS` | every material is a Stage kind (warmed before the first frame) |
 | the page's error surface | `src/app/main.ts` `showError` | a panel over the view; uncaught errors and rejections land there |
@@ -90,6 +97,15 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
   that started a new leg after the display time is drawn at its start (a lead of two ticks keeps that small).
 - **WebGPU in the cloud container** works only through SwiftShader on Vulkan (`tools/shot/shot.mjs` flags); other
   flag sets lose the device after a few frames.
+- **The full land height costs about 100 µs a point** (landforms, water, detail); the land's big shape
+  (`skeleton.elevation`) 10 µs. Genesis decides "on land" from the big shape (it differs from the full height's
+  coastline by metres); the view's tiles take the full land only where people live.
+- **The land traces water on first use, per thread**: 32 km drainage tiles, about 0.2–0.5 s each; the peninsula lies
+  in the four round the origin. Anything that reads the full height or the rivers farther out traces more (the view's
+  far tiles use the big shape alone for that reason). Worlds of one seed share their traced tiles in a thread only
+  when their coasts' keys agree (`Outline.key`, AssetGenerator #226).
+- **A small map has no rivers.** Below about 10 km the catchments stay under 15 km² and genesis finds no water for
+  springs (a loud error); tests use the full 24 km map.
 
 ## Known debt
 
@@ -103,3 +119,7 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
   any idle thread runs it across the following ticks into a staging row; the commit applies the result at a fixed
   later tick. Same world on any thread count.
 - The commit runs on one thread (~10–15 % of a tick at 10,000 agents with 4 shards).
+- **Test agents walk straight lines**, across bays and over mountains, between places on land. Ways over the land
+  (and the neck's saddle closed but in good weather, ledger row 13) come with the first animals (M3).
+- **The biome follows moisture that changes over hundreds of kilometres**, so most seeds' peninsulas are one biome
+  below the uplands (woods, or meadow on seed 4). The plants of M2 grow from fields and will vary it.

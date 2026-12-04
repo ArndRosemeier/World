@@ -8,6 +8,7 @@
   ],
   "layers": [
     { "from": "src/sim", "deny": ["three", "src/app", "src/host", "node:"], "why": "the simulation is pure: the same code thinks in Node workers, Web Workers and tests" },
+    { "from": "src/land", "deny": ["three", "src/app", "src/host", "src/sim", "node:"], "why": "the land is pure: the simulation, the land workers and the tests read the same land from a seed" },
     { "from": "src/host", "deny": ["three", "src/app"], "why": "a host only makes threads for the simulation" },
     { "from": "src/app", "deny": ["node:"], "why": "the app runs in the browser" }
   ],
@@ -15,7 +16,8 @@
     "roots": {
       "world": "src",
       "core": "vendor/assetgenerator/packages/core/src",
-      "stage": "vendor/assetgenerator/packages/stage/src"
+      "stage": "vendor/assetgenerator/packages/stage/src",
+      "land": "vendor/assetgenerator/packages/land/src"
     }
   }
 }
