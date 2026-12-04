@@ -19,7 +19,7 @@ needs longer (a week of game time, many seeds) is a separate script, never part 
 | What | Budget | Measured 2026-12-03, 4 cores, 4 threads |
 | --- | --- | --- |
 | a thought of each layer (think.ts `LAYER_BUDGET_US`) | reflex 2 µs an agent a frame, choice 30 µs, plan 1 ms, social 50 µs, reflection 10 ms | 0.15 µs, 1.8 µs, 31–35 µs, 1.2–1.7 µs, 22–24 µs |
-| a game day | 15 s wall (docs/DESIGN.md: full minds up to a day per 10–15 s) | 2.1–2.3 s |
+| a game day | 15 s wall (docs/DESIGN.md: full minds up to a day per 10–15 s) | 2.1–2.3 s; 3.0 s with the animals (2026-12-04) |
 | the slowest tick | 250 ms | 8–11 ms |
 | the longest wait for a deliberation slot | 30 game minutes | 105 s in the storm (a backlog of 785 minds) |
 | the storm | frightens at least 5 % of the agents | 5,366 frights |
