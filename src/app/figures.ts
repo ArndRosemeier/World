@@ -17,7 +17,7 @@ import type { CrowdFigures, CrowdMan } from '@actors/three';
 import { createNodeCrowdFigureMaterial, nodeMaterials } from '@actors/three/webgpu';
 import { deriveSeed, Rng } from '@futuremagic/core';
 import { Box3, Color, Quaternion, SRGBColorSpace, Vector3, type WebGPURenderer } from 'three/webgpu';
-import { aliveAt, BUILDING, DAY, FEMALE, hutSpot, movingAt, PEOPLES, positionAt, RUNNING, WALKING, WORKING, YEAR, type SimState } from '../sim';
+import { aliveAt, BUILDING, CARRYING, DAY, FELLING, FEMALE, hutSpot, movingAt, PEOPLES, positionAt, RUNNING, WALKING, WORKING, YEAR, type SimState } from '../sim';
 import type { Ground } from './camera';
 import { NearEye } from './nearEye';
 
@@ -33,7 +33,7 @@ export const FIGURES_BUILD = 3 * FIGURES_NEAR;
 /** People within this of the point the eye looks at get a figure (m); one who has one keeps it a little farther. */
 const RANGE = 220, KEEP = 1.15;
 /** Clips every build bakes: walking, jogging, working the ground, building, and the ways of resting at the camp. */
-const CLIPS = ['walk', 'jog', 'harvest', 'repair (kneeling)', 'interact', 'idle', 'talk', 'arms folded'] as const;
+const CLIPS = ['walk', 'jog', 'harvest', 'repair (kneeling)', 'interact', 'chop wood', 'walk carrying', 'idle', 'talk', 'arms folded'] as const;
 /** At the camp each person rests their own way, and at a hut going up builds their own way (one of these each, by their look's numbers). */
 const RESTS = ['idle', 'talk', 'arms folded'] as const;
 const BUILDS = ['repair (kneeling)', 'interact'] as const;
@@ -230,12 +230,16 @@ export class FolkFigures {
       // A builder faces the hut going up at their band's site.
       const site = st.bands.site[P.band[i]!]!;
       if (site >= 0) { hutSpot(st.sites, site, st.sites.huts[site]!, 1, this.hut); s.yaw = Math.atan2(this.hut[0]! - x, this.hut[1]! - z); }
+    } else if (mode === FELLING) {
+      // A feller faces out of the clearing, into the woods.
+      const site = st.bands.site[P.band[i]!]!;
+      if (site >= 0) s.yaw = Math.atan2(x - st.sites.x[site]!, z - st.sites.z[site]!);
     }
     // Their height: their people's, a child's growing with age (as the posts, view.ts), a little their own.
     const age = (t - P.born[i]!) / YEAR, grown = Math.min(1, age / pe.maturity);
     const height = pe.height * (k < 2 ? 1 : 0.45 + 0.55 * grown) * s.own, scale = height / kinds.heights[k]!;
-    const clip = moving ? (mode === RUNNING ? 'jog' : 'walk') : mode === WORKING ? 'harvest' : mode === BUILDING ? s.build : mode === WALKING ? 'idle' : s.rest;
-    const pace = clip === 'walk' ? PACE.walk : clip === 'jog' ? PACE.jog : 0;
+    const clip = moving ? (mode === RUNNING ? 'jog' : mode === CARRYING ? 'walk carrying' : 'walk') : mode === WORKING ? 'harvest' : mode === BUILDING ? s.build : mode === FELLING ? 'chop wood' : mode === WALKING ? 'idle' : s.rest;
+    const pace = clip === 'walk' || clip === 'walk carrying' ? PACE.walk : clip === 'jog' ? PACE.jog : 0;
     const speed = pace > 0 && legT > 0 ? Math.min(RATE[1], Math.max(RATE[0], Math.sqrt(dx * dx + dz * dz) / legT / (pace * (height / PACE_HEIGHT)))) : 1;
     if (clip !== s.clip) {
       this.figures.play(s.man, clip, { fade: 0.3, speed });
