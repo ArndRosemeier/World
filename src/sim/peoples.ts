@@ -86,6 +86,9 @@ export interface People {
   readonly hutWork: number;
   /** Its shelter's width, height and length (m), and how high it stands (an elf's flet is up in the trees). */
   readonly hutShape: readonly [number, number, number, number];
+  /** Trees it fells for a hut's timber, and a hut's hearth burns a year (none: it gathers dead wood, or builds without). */
+  readonly timber: number;
+  readonly firewood: number;
   /** Its land: the heights it likes (smoothly), how it likes trees' cover (−1..1, as an animal's: life.ts `woodsLike`), the coast (0..1) and steep rock (0..1). */
   readonly heights: readonly [number, number];
   readonly woods: number;
@@ -106,7 +109,7 @@ export const PEOPLES: readonly People[] = [
     maturity: 16, lifespan: 72, fertileUntil: 42, interval: 3.6, settledInterval: 2.6,
     mortality: 0.012, infant: 0.16, child: 0.012, need: 1, walk: 1.25, band: [10, 24, 44], reach: 4_000,
     foods: foods(1, 0.9, 0.9, 0.6, 1, 1), hunting: 0.8, game: { 'red-deer': 1, 'roe-deer': 0.8, 'wild-boar': 0.8, moose: 0.6, 'wild-horse': 0.5, bison: 0.4, goose: 0.2, duck: 0.2, pheasant: 0.2 },
-    tills: 1, fells: true, hut: 'hut', hutHolds: 6, hutWork: 40, hutShape: [4, 3, 5, 0],
+    tills: 1, fells: true, hut: 'hut', hutHolds: 6, hutWork: 40, hutShape: [4, 3, 5, 0], timber: 14, firewood: 3,
     heights: [-50, 450], woods: 0, coast: 0.6, rock: 0, cold: 1, bands: 12,
   },
   {
@@ -114,7 +117,7 @@ export const PEOPLES: readonly People[] = [
     maturity: 30, lifespan: 220, fertileUntil: 140, interval: 9, settledInterval: 6,
     mortality: 0.006, infant: 0.1, child: 0.006, need: 1, walk: 1, band: [8, 20, 40], reach: 4_000,
     foods: foods(1, 0.9, 0.8, 1, 0.3, 0.8), hunting: 0.9, game: { chamois: 1, 'red-deer': 0.8, 'wild-boar': 0.7, 'roe-deer': 0.6, 'wild-horse': 0.4, bison: 0.5 },
-    tills: 0.9, fells: true, hut: 'stone house', hutHolds: 8, hutWork: 70, hutShape: [5, 3.5, 5, 0],
+    tills: 0.9, fells: true, hut: 'stone house', hutHolds: 8, hutWork: 70, hutShape: [5, 3.5, 5, 0], timber: 5, firewood: 2,
     heights: [150, 1_300], woods: -0.1, coast: 0, rock: 1, cold: 0.3, bands: 4,
   },
   {
@@ -122,7 +125,7 @@ export const PEOPLES: readonly People[] = [
     maturity: 80, lifespan: 650, fertileUntil: 420, interval: 20, settledInterval: 15,
     mortality: 0.003, infant: 0.04, child: 0.002, need: 0.6, walk: 1.35, band: [6, 14, 30], reach: 5_000,
     foods: foods(0.8, 1, 1, 0.8, 0.5, 0.9), hunting: 1, game: { 'red-deer': 1, 'roe-deer': 1, 'wild-boar': 0.6, moose: 0.7, pheasant: 0.2 },
-    tills: 0, fells: false, hut: 'flet', hutHolds: 5, hutWork: 25, hutShape: [4, 1, 4, 7],
+    tills: 0, fells: false, hut: 'flet', hutHolds: 5, hutWork: 25, hutShape: [4, 1, 4, 7], timber: 0, firewood: 0,
     heights: [-50, 700], woods: 0.5, coast: 0.1, rock: 0, cold: 0.5, bands: 3,
   },
   {
@@ -130,7 +133,7 @@ export const PEOPLES: readonly People[] = [
     maturity: 22, lifespan: 110, fertileUntil: 55, interval: 3.4, settledInterval: 2.5,
     mortality: 0.009, infant: 0.1, child: 0.008, need: 0.8, walk: 1, band: [8, 20, 40], reach: 3_500,
     foods: foods(1, 1, 0.9, 0.5, 0.6, 0.9), hunting: 0.4, game: { 'roe-deer': 1, pheasant: 0.4, duck: 0.3, goose: 0.3 },
-    tills: 1, fells: true, hut: 'smial', hutHolds: 6, hutWork: 35, hutShape: [5, 1.6, 5, 0],
+    tills: 1, fells: true, hut: 'smial', hutHolds: 6, hutWork: 35, hutShape: [5, 1.6, 5, 0], timber: 6, firewood: 2,
     heights: [0, 500], woods: -0.15, coast: 0.2, rock: 0, cold: 0.8, bands: 4,
   },
   {
@@ -138,7 +141,7 @@ export const PEOPLES: readonly People[] = [
     maturity: 14, lifespan: 55, fertileUntil: 38, interval: 3, settledInterval: 2.4,
     mortality: 0.016, infant: 0.16, child: 0.012, need: 1.1, walk: 1.35, band: [10, 26, 50], reach: 5_500,
     foods: foods(0.9, 0.7, 0.6, 0.5, 0.8, 0.9), hunting: 1, game: { bison: 1, 'wild-horse': 1, 'red-deer': 0.9, moose: 0.8, 'wild-boar': 0.9, chamois: 0.5 },
-    tills: 0.6, fells: true, hut: 'longhouse', hutHolds: 10, hutWork: 50, hutShape: [5, 3.5, 11, 0],
+    tills: 0.6, fells: true, hut: 'longhouse', hutHolds: 10, hutWork: 50, hutShape: [5, 3.5, 11, 0], timber: 22, firewood: 4,
     heights: [0, 900], woods: -0.2, coast: 0.15, rock: 0.4, cold: 0.4, bands: 4,
   },
 ];

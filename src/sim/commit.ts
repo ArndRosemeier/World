@@ -8,12 +8,12 @@
  */
 import { hash2i, hash32 } from '@futuremagic/core';
 import { applyDragons } from './events';
-import { RUNNING, WALKING } from './bodies';
+import { CARRYING, RUNNING, WALKING } from './bodies';
 import { emptyFaunaStats, faunaDay, placeBodies, type FaunaStats } from './fauna';
 import { emptyPeopleStats, peopleDay, placeFolk, type PeopleStats } from './people';
 import { PEOPLES } from './peoples';
 import { growFields, PLANT_STEP, yearsAtStep, STEPS_A_YEAR } from './plants';
-import { BEGIN, DASH, DELIBERATE, FINISH, GO, Intents, KINDS, NEEDS_SLOT, PAUSE, ROAM, STROLL, TELL, WAIT } from './intents';
+import { BEGIN, DASH, DELIBERATE, FINISH, GO, HAUL, Intents, KINDS, NEEDS_SLOT, PAUSE, ROAM, STROLL, TELL, WAIT } from './intents';
 import { deliver, MEM_MET_NEED, MEM_REFUSED, remember } from './mind/memory';
 import { MEET_SECONDS, NEEDS } from './needs';
 import { SALT, agentRandom } from './random';
@@ -220,6 +220,8 @@ export function passTime(state: SimState, t: number, stats: CommitStats): void {
 
 /** How much faster than its walk a person runs. */
 const FOLK_RUN = 2.4;
+/** A person carrying a load walks at this share of their pace. */
+const HAUL_PACE = 0.75;
 
 /**
  * A body's intent: an animal's (beasts.ts, body `j` past the agents) or a person's (folk.ts, past the animals): a walk,
@@ -238,6 +240,13 @@ function moveBody(state: SimState, j: number, kind: number, a: number, b: number
       setLeg(B, i, x, z, tau, a, b, tau + Math.hypot(a - x, b - z) / speed);
       B.due[i] = Math.max(B.t1[i]!, tau + 1);
       B.mode[i] = kind === DASH ? RUNNING : WALKING;
+      break;
+    }
+    case HAUL: {
+      if (!folk) throw new Error(`commit: animal ${i} cannot haul`);
+      setLeg(B, i, x, z, tau, a, b, tau + Math.hypot(a - x, b - z) / (HAUL_PACE * PEOPLES[state.persons.people[i]!]!.walk));
+      B.due[i] = Math.max(B.t1[i]!, tau + 1);
+      B.mode[i] = CARRYING;
       break;
     }
     case PAUSE:
