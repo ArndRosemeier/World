@@ -6,7 +6,7 @@
 import { hash3i, hashCombine, hashToFloat } from '@futuremagic/core';
 
 /** Salts for the uses of a random number that are not an agent's thought. */
-export const SALT = { genesis: 0x67656e65, commit: 0x636f6d6d, weather: 0x77656174, fire: 0x66697265, spread: 0x73707264, gap: 0x67617073, life: 0x6c696665, herd: 0x68657264, body: 0x626f6479, beast: 0x62656173 } as const;
+export const SALT = { genesis: 0x67656e65, commit: 0x636f6d6d, weather: 0x77656174, fire: 0x66697265, spread: 0x73707264, gap: 0x67617073, life: 0x6c696665, herd: 0x68657264, beast: 0x62656173, people: 0x70656f70, band: 0x62616e64, hunt: 0x68756e74, folk: 0x666f6c6b } as const;
 
 /** The `n`-th number in [0, 1) of the agent's thought number `thinks`. */
 export function agentRandom(seed: number, agent: number, thinks: number, n: number): number {

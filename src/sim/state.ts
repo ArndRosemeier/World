@@ -1,7 +1,7 @@
 /**
  * The simulation's state: tables that every thread sees.
  *
- *  - Public tables (agents, places, clock, dragons): written only by the commit (commit.ts) and the genesis
+ *  - Public tables (agents, places, clock, dragons, the fields, the animals, the people): written only by the commit (commit.ts) and the genesis
  *    (genesis.ts), the only callers of `mutable` (tools/guards/rules.json). Everything else, the thinkers on their
  *    threads and the view included, gets their read-only columns, and the type system refuses a write to them.
  *  - The minds table: each agent's private mind (slow layers' clocks, plan, relations, memories, inbox). During the
@@ -9,6 +9,7 @@
  *    write any row. `ownMind` hands out the writable columns (rules.json).
  */
 import { NEEDS } from './needs';
+import { FOODS } from './peoples';
 import { allocateTable, columns, type Columns, type Frozen } from './table';
 
 /** What an agent is doing. */
@@ -86,6 +87,8 @@ export const CLOCK = {
   /** The agents granted a slot for the coming tick (their mind's `granted` is 1), and how many. */
   grants: ['i32', DELIBERATION_UNITS],
   grantCount: 'u16',
+  /** Person slots in use end below this (set by the people's day, people.ts): the folk's thinkers look no further (folk.ts). */
+  folkTop: 'i32',
 } as const;
 
 /** Relations an agent keeps (the design's cap: ~150). */
@@ -165,6 +168,14 @@ export const FIELD = {
   browse: 'f32',
   /** Height of the ground, m (static: the animals' habitats). */
   height: 'f32',
+  /** Metres to fresh water (a river's edge or a lake), up to `FAR_WATER` (Infinity beyond); and to the sea (static: where people camp). */
+  water: 'f32',
+  shore: 'f32',
+  /** How bare and rocky the ground is, 0 deep soil … 1 bare rock (static: the dwarves' land). */
+  rock: 'f32',
+  /** The share of the hectare under crops, 0..1 (people.ts tills it; it goes back to the wild when nobody tends it), and the site whose field it is (NONE). */
+  tilled: 'f32',
+  farm: 'i32',
   /** 1: dry land in the map, where the fields live. */
   land: 'u8',
 } as const;
@@ -249,6 +260,104 @@ export const GROUP = {
   founded: 'f64',
 } as const;
 
+/**
+ * A person's life (people.ts): their people, their band, when they were born and when they die, how well fed they
+ * are, their mother. Written only by the people's day step (in the commit and in history), the same in a living run
+ * and a history run. Mutate only via commit.ts and its world systems (people.ts) and genesis.ts.
+ */
+export const PERSON = {
+  /** Their people (peoples.ts `PEOPLES`), or EMPTY for a free slot. */
+  people: 'u8',
+  /** 0 female, 1 male. */
+  sex: 'u8',
+  /** Why they died (people.ts `DEATHS`), 0 while they live. */
+  cause: 'u8',
+  band: 'i32',
+  /** Their mother's slot while she lives (children go where their mother goes), else NONE. */
+  mother: 'i32',
+  /** Game time of their birth (before 0 for those the world began with), and of their death (Infinity while none is drawn). */
+  born: 'f64',
+  diesAt: 'f64',
+  /** How well fed, 0 starving … 1 well. */
+  condition: 'f32',
+  /** When she last gave birth, years (`yearsAt`); −1000 never. */
+  lastBirth: 'f32',
+  /** Their death's threshold, drawn at birth, and the risk of death they have run since (as an animal's: fauna.ts). */
+  fate: 'f64',
+  hazard: 'f64',
+} as const;
+
+/**
+ * A band: the people who camp, forage and decide together (a few families). Its camp's middle moves on one leg a day
+ * in closed form, to the site it camps at; why it is there is kept for the inspector.
+ * Mutate only via commit.ts and its world systems (people.ts) and genesis.ts.
+ */
+export const BAND = {
+  /** Its people, or EMPTY for a free slot. */
+  people: 'u8',
+  /** The faction it belongs to (peoples.ts `STANDING`; at first one per people). */
+  faction: 'u16',
+  /** What today's plan is for (people.ts `PLANS`). */
+  purpose: 'u8',
+  /** Members alive at the day's start (and born since). */
+  count: 'u16',
+  /** The camp's middle: its leg for the day. */
+  x0: 'f64', z0: 'f64', t0: 'f64',
+  x1: 'f64', z1: 'f64', t1: 'f64',
+  /** The site it camps at (where its leg ends). */
+  site: 'i32',
+  /** Rations in store. */
+  store: 'f32',
+  /** How well it fed today, 0..1 (what it ate over what it needs). */
+  fed: 'f32',
+  /** Today's plan: the food its camp promises (rations a day over its need), the best it saw elsewhere, how far it went (m). */
+  whyFood: 'f32', whyElse: 'f32', whyMoved: 'f32',
+  /** What it got today: gathered, hunted (rations), and the game it killed (the kind, or EMPTY). */
+  gathered: 'f32', hunted: 'f32', game: 'u8',
+  /** When it came to its site, and when the band formed. */
+  since: 'f64',
+  founded: 'f64',
+} as const;
+
+/**
+ * A site: a place where a band camps, with what its people built there (huts) and tilled round it (fields). A camp
+ * nobody built at is let go when its band moves on; one with huts stands until they fall. A village is a site where
+ * enough people live the year round (people.ts `VILLAGE`). Mutate only via commit.ts and its world systems (people.ts)
+ * and genesis.ts.
+ */
+export const SITE = {
+  /** The people who made it, or EMPTY for a free slot, and their faction. */
+  people: 'u8',
+  faction: 'u16',
+  /** 1 while it is a village. */
+  village: 'u8',
+  x: 'f64', z: 'f64',
+  /** When it was made, and the last day a band camped there. */
+  founded: 'f64',
+  lastUsed: 'f64',
+  /** Huts standing, and the days of work done on the next. */
+  huts: 'u16',
+  work: 'f32',
+  /** Hectares tilled for it (FIELD `farm`). */
+  fields: 'u16',
+  /** Bands and people camped there today. */
+  bands: 'u8',
+  dwellers: 'u16',
+  /** How much of the past year bands camped there (smoothed over a year), 0..1. */
+  occupied: 'f32',
+  /** Since when it has been a village (−Infinity: not one). */
+  villageSince: 'f64',
+} as const;
+
+/**
+ * A tract: a square kilometre of the map as its people use it (people.ts `TRACT_SIDE`): the wild food standing in it
+ * for people, by food (peoples.ts `FOODS`), in rations. It grows by the season and is gathered down by the bands near.
+ * Mutate only via commit.ts and its world systems (people.ts) and genesis.ts.
+ */
+export const TRACT = {
+  stock: ['f32', FOODS],
+} as const;
+
 /** Whether each place kind is used up by meeting its need (food is; a spring and a shelter are not). */
 export const CONSUMED: readonly boolean[] = [false, true, false];
 
@@ -275,6 +384,25 @@ export interface SharedState {
   readonly animals: ArrayBufferLike;
   readonly bodies: ArrayBufferLike;
   readonly groups: ArrayBufferLike;
+  /** Slots for persons (and their bodies), bands and sites (people.ts `peopleSlots`), and tracts a side. */
+  readonly personSlots: number;
+  readonly bandSlots: number;
+  readonly siteSlots: number;
+  readonly tractSide: number;
+  readonly persons: ArrayBufferLike;
+  readonly folk: ArrayBufferLike;
+  readonly bands: ArrayBufferLike;
+  readonly sites: ArrayBufferLike;
+  readonly tracts: ArrayBufferLike;
+}
+
+/** A copy of a state with tables of its own (and so none of the original's caches): it goes on exactly like the original. */
+export function copyState(state: SimState): SimState {
+  const shared: Record<string, unknown> = { ...state.shared };
+  for (const [key, v] of Object.entries(state.shared)) {
+    if (v instanceof ArrayBuffer || (typeof SharedArrayBuffer !== 'undefined' && v instanceof SharedArrayBuffer)) shared[key] = new Uint8Array(v).slice().buffer;
+  }
+  return new SimState(shared as unknown as SharedState);
 }
 
 /** The writable public tables (commit and genesis only). */
@@ -287,6 +415,11 @@ export interface PublicColumns {
   animals: Columns<typeof ANIMAL>;
   bodies: Columns<typeof BODY>;
   groups: Columns<typeof GROUP>;
+  persons: Columns<typeof PERSON>;
+  folk: Columns<typeof BODY>;
+  bands: Columns<typeof BAND>;
+  sites: Columns<typeof SITE>;
+  tracts: Columns<typeof TRACT>;
 }
 export type MindColumns = Columns<typeof MIND>;
 
@@ -307,8 +440,18 @@ export class SimState {
   readonly animals: Frozen<typeof ANIMAL>;
   readonly bodies: Frozen<typeof BODY>;
   readonly groups: Frozen<typeof GROUP>;
+  readonly persons: Frozen<typeof PERSON>;
+  /** People's bodies in the living world (folk.ts), as the animals' bodies. */
+  readonly folk: Frozen<typeof BODY>;
+  readonly bands: Frozen<typeof BAND>;
+  readonly sites: Frozen<typeof SITE>;
+  readonly tracts: Frozen<typeof TRACT>;
   readonly animalSlots: number;
   readonly groupSlots: number;
+  readonly personSlots: number;
+  readonly bandSlots: number;
+  readonly siteSlots: number;
+  readonly tractSide: number;
   readonly fieldSide: number;
   /** Side of a field's cell, metres. */
   readonly fieldCell: number;
@@ -332,9 +475,18 @@ export class SimState {
       animals: columns(ANIMAL, shared.animals, shared.animalSlots),
       bodies: columns(BODY, shared.bodies, shared.animalSlots),
       groups: columns(GROUP, shared.groups, shared.groupSlots),
+      persons: columns(PERSON, shared.persons, shared.personSlots),
+      folk: columns(BODY, shared.folk, shared.personSlots),
+      bands: columns(BAND, shared.bands, shared.bandSlots),
+      sites: columns(SITE, shared.sites, shared.siteSlots),
+      tracts: columns(TRACT, shared.tracts, shared.tractSide * shared.tractSide),
     };
     this.animalSlots = shared.animalSlots;
     this.groupSlots = shared.groupSlots;
+    this.personSlots = shared.personSlots;
+    this.bandSlots = shared.bandSlots;
+    this.siteSlots = shared.siteSlots;
+    this.tractSide = shared.tractSide;
     MUTABLE.set(this, m);
     const minds = columns(MIND, shared.minds, shared.agentCount);
     MINDS.set(this, minds);
@@ -346,14 +498,21 @@ export class SimState {
     this.animals = m.animals;
     this.bodies = m.bodies;
     this.groups = m.groups;
+    this.persons = m.persons;
+    this.folk = m.folk;
+    this.bands = m.bands;
+    this.sites = m.sites;
+    this.tracts = m.tracts;
     this.minds = minds;
   }
 
-  /** A new, zeroed state (every animal and group slot free). `shared`: in SharedArrayBuffers, for worker threads. */
-  static allocate(o: { seed: number; size: number; agents: number; places: number; dragons: number; fieldSide: number; animalSlots: number; groupSlots: number; entry: readonly [number, number] }, shared: boolean): SimState {
+  /** A new, zeroed state (every animal, group, person, band and site slot free). `shared`: in SharedArrayBuffers, for worker threads. */
+  static allocate(o: { seed: number; size: number; agents: number; places: number; dragons: number; fieldSide: number; animalSlots: number; groupSlots: number; entry: readonly [number, number]; personSlots?: number; bandSlots?: number; siteSlots?: number; tractSide?: number }, shared: boolean): SimState {
+    const persons = o.personSlots ?? 0, bands = o.bandSlots ?? 0, sites = o.siteSlots ?? 0, tracts = o.tractSide ?? 0;
     const state = new SimState({
       seed: o.seed, size: o.size, agentCount: o.agents, placeCount: o.places, dragonCount: o.dragons, fieldSide: o.fieldSide,
       animalSlots: o.animalSlots, groupSlots: o.groupSlots, entry: o.entry,
+      personSlots: persons, bandSlots: bands, siteSlots: sites, tractSide: tracts,
       agents: allocateTable(AGENT, o.agents, shared),
       places: allocateTable(PLACE, o.places, shared),
       clock: allocateTable(CLOCK, 1, shared),
@@ -363,6 +522,11 @@ export class SimState {
       animals: allocateTable(ANIMAL, o.animalSlots, shared),
       bodies: allocateTable(BODY, o.animalSlots, shared),
       groups: allocateTable(GROUP, o.groupSlots, shared),
+      persons: allocateTable(PERSON, persons, shared),
+      folk: allocateTable(BODY, persons, shared),
+      bands: allocateTable(BAND, bands, shared),
+      sites: allocateTable(SITE, sites, shared),
+      tracts: allocateTable(TRACT, tracts * tracts, shared),
     });
     const m = MUTABLE.get(state)!;
     m.animals.species.fill(EMPTY);
@@ -370,6 +534,16 @@ export class SimState {
     m.animals.diesAt.fill(Infinity);
     m.bodies.due.fill(Infinity);
     m.groups.species.fill(EMPTY);
+    m.persons.people.fill(EMPTY);
+    m.persons.band.fill(NONE);
+    m.persons.mother.fill(NONE);
+    m.persons.diesAt.fill(Infinity);
+    m.folk.due.fill(Infinity);
+    m.bands.people.fill(EMPTY);
+    m.bands.site.fill(NONE);
+    m.sites.people.fill(EMPTY);
+    m.sites.villageSince.fill(-Infinity);
+    m.field.farm.fill(NONE);
     return state;
   }
 
@@ -404,7 +578,7 @@ export function rewake(m: MindColumns, due: ArrayLike<number>, i: number): void 
   m.wake[i] = w;
 }
 
-/** Anything that moves on straight legs in closed form: agents, animals' bodies, groups' middles. */
+/** Anything that moves on straight legs in closed form: agents, bodies (animals' and people's), groups' and bands' middles. */
 export interface Legs {
   readonly x0: ArrayLike<number>; readonly z0: ArrayLike<number>; readonly t0: ArrayLike<number>;
   readonly x1: ArrayLike<number>; readonly z1: ArrayLike<number>; readonly t1: ArrayLike<number>;

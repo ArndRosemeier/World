@@ -9,6 +9,7 @@ import { SALT, worldRandom } from './random';
 import { DAY, HOUR } from './time';
 import { befriend } from './mind/memory';
 import { faunaDay, emptyFaunaStats, placeBodies, populate, slotsFor } from './fauna';
+import { emptyPeopleStats, peopleDay, peopleSlots, placeFolk, settlePeoples, TRACT_SIDE } from './people';
 import { plantFields } from './plants';
 import { IDLE, mutable, NONE, ownMind, placeDistance2, RELATIONS, rewake, setLeg, SimState, TRAITS, WANDER } from './state';
 
@@ -25,6 +26,8 @@ export interface GenesisOptions {
   dragons?: readonly DragonFlight[];
   /** Whether the world has its animals (fauna.ts); a testbed of minds alone can leave them out. Default: yes. */
   animals?: boolean;
+  /** Whether the world has its peoples (people.ts). Default: yes. */
+  people?: boolean;
 }
 
 export interface DragonFlight {
@@ -56,8 +59,8 @@ export function landArea(w: WorldLand): number {
   return (dry * step * step) / 1e6;
 }
 
-/** Agents per band (contiguous ids). */
-export const BAND = 25;
+/** Test agents per band (contiguous ids). */
+export const TEST_BAND = 25;
 
 export function genesis(o: GenesisOptions): SimState {
   const size = o.size ?? MAP_SIZE, seed = o.seed >>> 0, land = worldLand(seed, size), km2 = landArea(land);
@@ -65,12 +68,23 @@ export function genesis(o: GenesisOptions): SimState {
   const placeCount = counts.reduce((s, c) => s + c, 0);
   const dragons = o.dragons ?? [];
   const site = land.site, slots = o.animals === false ? { animals: 0, groups: 0 } : slotsFor(km2);
-  const state = SimState.allocate({ seed, size, agents: o.agents, places: placeCount, dragons: dragons.length, fieldSide: site.n, animalSlots: slots.animals, groupSlots: slots.groups, entry: entryOf(land) }, o.shared ?? false);
+  const folk = o.people === false ? { persons: 0, bands: 0, sites: 0 } : peopleSlots();
+  const state = SimState.allocate({
+    seed, size, agents: o.agents, places: placeCount, dragons: dragons.length, fieldSide: site.n, animalSlots: slots.animals, groupSlots: slots.groups, entry: entryOf(land),
+    personSlots: folk.persons, bandSlots: folk.bands, siteSlots: folk.sites, tractSide: folk.persons > 0 ? Math.round(size / TRACT_SIDE) : 0,
+  }, o.shared ?? false);
   plantFields(state, site);
+  // Day 0's step runs here (the commit runs day 1's at its start).
+  const fauna = emptyFaunaStats();
   if (slots.animals > 0) {
     populate(state);
-    faunaDay(state, 0, emptyFaunaStats());
+    faunaDay(state, 0, fauna);
     placeBodies(state, 0, false);
+  }
+  if (folk.persons > 0) {
+    settlePeoples(state);
+    peopleDay(state, 0, emptyPeopleStats(), fauna);
+    placeFolk(state, 0, false);
   }
   const m = mutable(state), p = m.places, a = m.agents, mind = ownMind(state);
   dragons.forEach((d, k) => {
@@ -111,7 +125,7 @@ export function genesis(o: GenesisOptions): SimState {
   let bx = 0, bz = 0;
   const known = new Int32Array(NEEDS);
   for (let i = 0; i < o.agents; i++) {
-    if (i % BAND === 0) {
+    if (i % TEST_BAND === 0) {
       [bx, bz] = spot('a band', 0, () => true);
       for (let k = 0; k < NEEDS; k++) known[k] = nearest(state, k, bx, bz);
     }
@@ -124,7 +138,7 @@ export function genesis(o: GenesisOptions): SimState {
     setLeg(a, i, x, z, 0, x, z, 0);
     a.due[i] = 600 * roll();
     a.mode[i] = IDLE; a.act[i] = WANDER; a.target[i] = NONE; a.refused[i] = NONE; a.thinks[i] = 0;
-    a.band[i] = Math.floor(i / BAND);
+    a.band[i] = Math.floor(i / TEST_BAND);
     a.speed[i] = 1.1 + 0.4 * roll();
     for (let k = 0; k < NEEDS; k++) {
       a.needRate[i * NEEDS + k] = 0.85 + 0.3 * roll();
@@ -145,7 +159,7 @@ export function genesis(o: GenesisOptions): SimState {
   }
   // Everyone starts knowing a few of its band, a little.
   for (let i = 0; i < o.agents; i++) {
-    const band0 = a.band[i]! * BAND, size = Math.min(BAND, o.agents - band0);
+    const band0 = a.band[i]! * TEST_BAND, size = Math.min(TEST_BAND, o.agents - band0);
     for (let n = 0; n < 4 && size > 1; n++) {
       const other = band0 + Math.floor(roll() * size);
       if (other !== i) befriend(mind, i, other, 0.3, 0);

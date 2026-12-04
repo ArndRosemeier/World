@@ -15,7 +15,7 @@ function row(): { site: Site; state: SimState } {
   const N = n * n, fill = (v: number): Float32Array => new Float32Array(N).fill(v);
   const site: Site = {
     n, cell: FIELD_CELL, size: n * FIELD_CELL, elevation: Float32Array.from({ length: N }, (_, k) => (k % n === SEA ? -500 : 40)),
-    temperature: fill(9), moisture: fill(0.6), soil: fill(1), exposure: fill(0), coast: fill(1_000),
+    temperature: fill(9), moisture: fill(0.6), soil: fill(1), exposure: fill(0), coast: fill(1_000), water: fill(Infinity),
     land: Uint8Array.from({ length: N }, (_, k) => (k % n > LAKE ? 1 : 0)), lake: Uint8Array.from({ length: N }, (_, k) => (k % n === LAKE ? 1 : 0)),
   };
   const state = SimState.allocate({ seed: 1, size: site.size, agents: 0, places: 0, dragons: 0, fieldSide: n, animalSlots: 0, groupSlots: 0, entry: [0, 0] }, false), f: Columns<typeof FIELD> = mutable(state).field;

@@ -30,7 +30,7 @@ function site(n: number, ground: { temperature: number; moisture: number; soil: 
   const N = n * n, fill = (v: number): Float32Array => new Float32Array(N).fill(v);
   return {
     n, cell: FIELD_CELL, size: n * FIELD_CELL, elevation: fill(50), temperature: fill(ground.temperature), moisture: fill(ground.moisture), soil: fill(ground.soil),
-    exposure: fill(ground.exposure), land: new Uint8Array(N).fill(1), lake: new Uint8Array(N), coast: fill(5_000),
+    exposure: fill(ground.exposure), land: new Uint8Array(N).fill(1), lake: new Uint8Array(N), coast: fill(5_000), water: fill(Infinity),
   };
 }
 

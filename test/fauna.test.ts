@@ -9,25 +9,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   CAUSES, DAY, EMPTY, emptyStats, faunaCensus, genesis, grazes, HUNTED, lifeHash, LocalPool, mutable, OVERLAP, passTime, positionAt, PREY, PURPOSES, Sim, SimState,
-  SPECIES, SPECIES_COUNT, speciesIndex, type SharedState,
+  SPECIES, SPECIES_COUNT, speciesIndex, copyState,
 } from '../src/sim';
 
 /** The opening world of seed 1, made once: each test works on its own copy. */
 let opening: SimState | null = null;
 function world(): SimState {
   opening ??= genesis({ seed: 1, agents: 0 });
-  return copyOf(opening);
+  return copyState(opening);
 }
 
-/** A copy of a state: its own tables (and so no caches of the original's). */
-function copyOf(state: SimState): SimState {
-  const s = state.shared, own = (b: ArrayBufferLike): ArrayBuffer => new Uint8Array(b).slice().buffer;
-  const shared: SharedState = {
-    ...s, agents: own(s.agents), places: own(s.places), clock: own(s.clock), minds: own(s.minds), dragons: own(s.dragons), field: own(s.field),
-    animals: own(s.animals), bodies: own(s.bodies), groups: own(s.groups),
-  };
-  return new SimState(shared);
-}
 
 const sum = (a: readonly number[]): number => a.reduce((x, y) => x + y, 0);
 const dayOf = (state: SimState): number => Math.round(state.t / DAY);
@@ -92,7 +83,7 @@ test('a world opens with every kind, on ground it would live on, the territorial
 });
 
 test('a living run and a history run of the same days give the same animals and fields, day by day (the M3 gate)', () => {
-  const living = world(), history = copyOf(living), start = dayOf(living);
+  const living = world(), history = copyState(living), start = dayOf(living);
   const sim = new Sim(living, new LocalPool(living, 3)), stats = emptyStats();
   for (let d = start + 1; d <= start + 2; d++) {
     sim.runUntil(d * DAY);
@@ -112,7 +103,7 @@ test('a copy of the world goes on exactly like the original: nothing of the anim
   // start) go on for a few days beside the original, whose caches are warm.
   for (let d = start + 3; d < start + 365; d += 29) {
     passTime(original, d * DAY, stats);
-    const copy = copyOf(original), aside = emptyStats();
+    const copy = copyState(original), aside = emptyStats();
     for (let k = 1; k <= 4; k++) {
       passTime(original, (d + k) * DAY, stats);
       passTime(copy, (d + k) * DAY, aside);
@@ -130,7 +121,7 @@ test('wanderers over the neck: a copy made on the evening they come goes on like
     assert.ok(++d < start + 365, 'no geese came over the neck in a year');
     passTime(original, d * DAY, stats);
   }
-  const copy = copyOf(original), aside = emptyStats();
+  const copy = copyState(original), aside = emptyStats();
   for (let k = 1; k <= 3; k++) {
     passTime(original, (d + k) * DAY, stats);
     passTime(copy, (d + k) * DAY, aside);
