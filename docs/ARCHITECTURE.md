@@ -110,6 +110,8 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
 | shaders (materials) | `src/app/materials.ts` `GROUND`, `SURFACE` · rules.json `material`, `npm run check:shaders` | the view's fixed set: the ground (tiles and sea), the surface (every solid thing), Actors' crowd figures; a new thing is a look row (`src/app/looks.ts` `LOOKS.add`), never a material (docs/SHADERS.md) |
 | the surface shader | @futuremagic/stage `Surface`, `surfaceMaterial`, `SurfaceDraw`; World's tables `src/app/materials.ts` `SURFACE_TABLES` | looks as table rows, one shader for every solid thing; one vertex layout (wind weight `sway` included), the wind World's own (vegetation's `swayed`); per instance a range from the eye (`writeRange`); bench `shaders.html` (docs/SHADERS.md) |
 | the page's error surface | `src/app/page.ts` `showError` | a panel over the view; uncaught errors and rejections land there |
+| the version and what's new | `src/app/changes.json` (newest first, 0.001 a merge); `src/app/page.ts` `VERSION`, `whatsNew` · `tools/guards/version.mjs` | the button bottom right with the version, lit until this browser has seen the newest changes; the history and the assets' credits (`credits.txt`, vite.config.ts `credits`); CI fails a pull request that adds no entry |
+| the site | `.github/workflows/pages.yml`; vite.config.ts `isolate` | main on GitHub Pages once CI passed; Pages sends no headers, so a service worker (coi-serviceworker) adds COOP and COEP, reloading a first visit once (`needIsolation` waits for it) |
 | time | `src/sim/time.ts` | `TICK` = 5 game s; 1x = 60 game s per real s |
 
 ## Traps

@@ -37,6 +37,10 @@ Decisions and why: [docs/DECISION-LEDGER.md](docs/DECISION-LEDGER.md). What is h
 7. **Build in plan order** ([docs/DESIGN.md](docs/DESIGN.md), milestones M0–M4). Every PR description has a
    `PLAN:` line (`PLAN: M0 sim core`, `PLAN: fix`).
 8. **Checks have time budgets** ([docs/CHECKS.md](docs/CHECKS.md)): at most 5 s per test, 70 s for `npm test`.
+9. **Every merge is a version** (Arnd, 2026-12-04): add one entry at the top of `src/app/changes.json`, the next
+   version (0.001 above main's), today's date and what changed, in plain words for Arnd (what he will see or can now
+   do). The page's "What's new" shows it; CI fails a pull request without it (`tools/guards/version.mjs`). When main
+   moved on, merge it and renumber yours.
 
 ## Canonical spine (the one way to do X)
 

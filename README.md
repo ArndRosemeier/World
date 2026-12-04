@@ -8,6 +8,12 @@ simulation core runs 10,000 test agents with needs and five layers of mind (refl
 reflection) on its dry land, sharded over worker threads, the same world for the same seed on any number of threads.
 The view draws the ground from 55 km across down to 8 m cells, built by land workers while you watch.
 
+## See it
+
+**https://arndrosemeier.github.io/World/** in a desktop browser with WebGPU (Chrome or Edge); main, deployed once CI
+has passed on it (`.github/workflows/pages.yml`). The first visit reloads once to set itself up. "What's new" (bottom
+right) shows the version and the change history.
+
 ## Run it
 
 ```sh
