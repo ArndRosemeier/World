@@ -9,6 +9,7 @@ landing that adds, moves or deletes a seam updates its row in the same commit. B
 | --- | --- | --- | --- |
 | `src/sim` | the simulation: state, think, commit, pools. Pure: no three.js, no DOM, no `node:` | `@futuremagic/core`, `src/land` | rules.json layers |
 | `src/land` | the world's land: the peninsula, the land on it, the view's ground tiles. Pure | `@futuremagic/core`, `@futuremagic/land` | rules.json layers |
+| `src/map` | the plain 2D map's painter, shared by the browser and the observatory. Pure | `src/sim`, `src/land` | rules.json layers |
 | `src/host` | makes threads: for the simulation (`node.ts` worker_threads, the web host's Web Workers) and the land workers | `src/sim`, `src/land` | rules.json layers |
 | `src/app` | the browser view | everything but `node:` | rules.json layers |
 | `tools/` | headless runner, guards, the Toolbox finders | anything | |
@@ -59,6 +60,16 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
 | the view's ground | `src/land/tile.ts` `buildTile`, `groundHeight` | quadtree over 131 km, 64×64 cells a tile, levels 0–8 (8 m cells); the full land within 18 km of the middle, the land's big shape alone past 24 km (no water traced out there); the sea drawn flat at 0, coloured by depth; mesa country's dry tops and banded walls; a sea cliff's face rock down to the water |
 | land workers | `src/host/land.ts` `LandWorkers`, `src/host/land.worker.ts` | up to 4 Web Workers build tiles in the order the view wants them |
 | the ground in the view | `src/app/terrain.ts` `Terrain` | picks tiles by distance (split within 2 sides, levels 0–3 within 4: 125 m cells at the farthest eye), draws a parent until all four children are built, stitches a fine edge to a coarser neighbour; `drawnHeight` (markers, the eye) reads the finest tile built |
+| the ground's cells | `src/land/site.ts` `buildSite` (`WorldLand.site`) | a hectare a cell (`FIELD_CELL`, 240×240): elevation, temperature, moisture, soil, exposure, land, lake, distance to the coast; about 0.75 s a seed |
+| the living fields | `src/sim/plants.ts` `growFields`, state.ts `FIELD` | four guilds' cover and room per cell, wetness, last burn, small grazers, what they ate and their pressure; a step every `PLANT_STEP` (5 game days), run by the commit at the tick it ends on; fires, gaps; hashed with the rest |
+| the fields a world opens on | `src/sim/plants.ts` `plantFields` (genesis) | 160 years of growth in 2-year steps, then 30 commit steps; cached per `Site` (a second genesis of the seed copies them) |
+| history without minds | `src/sim/commit.ts` `passTime` | plant step to plant step, the same fields as ticking (test/plants.test.ts); refuses a world with agents or dragons; the simulation worker runs a world without minds this way (`runFields`) |
+| counting the fields | `src/sim/plants.ts` `fieldCensus`, `mainCover` | tonnes and hectares per guild, bare land, grazers, pressure |
+| the fields' colours | `src/map/paint.ts` `paintMap` (2D), `paintFieldTextures` (3D) | one palette by season; the 3D ground reads `FIELD_TEXTURES` (`src/app/materials.ts`) |
+| the views' copy of the fields | `src/app/fields.ts` `FieldCopy`, `FieldTint` | a copy taken between two commits when a plant step passed; `FieldTint` repaints the 3D ground's textures |
+| the ground's woods | `src/app/materials.ts` `TERRAIN` | where a vertex is soil (`TileMesh.plants`), the fields' ground layer and @futuremagic/vegetation `woodsFromAfar` crowns by the canopy's cover |
+| the 2D map | `src/app/map.ts` `mapPage` (`?map`) | the painted fields, rivers, places, agents; pan, zoom, `g` for the grazers; speeds to a year a second without minds |
+| the observatory | `tools/observatory/observe.ts` (`npm run observe`) | a process per seed, a census each summer, maps, the M2 gate (`--check`, docs/CHECKS.md), `out/observatory/report.html` |
 | where an agent is | `src/sim/state.ts` `positionAt` | a leg (x0, z0, t0) → (x1, z1, t1) in closed form |
 | needs | `src/sim/needs.ts` `needLevel` | closed form from `needAt` and `needRate`; place kind = need index |
 | room at a place | `src/sim/state.ts` `hasRoom`, `stockAt` | capacity, and for consumed kinds the stock in closed form |
@@ -75,7 +86,7 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
 | the eye | `src/app/camera.ts` `EagleCamera` | zoom to the cursor from 4 m to 60 km (about 55 km across), pan by grabbing the ground (a ray marched over the drawn ground), turn and tilt; keeps above the ground |
 | what is drawn | `src/app/view.ts` `WorldView` | agents and places as instanced markers, sized by `markerScale` to stay a few pixels wide (shrinking above 8 km, `farShrink`, so the land shows from far); dragons as a dart with a ring for their reach; agents running from one in red |
 | materials | `src/app/materials.ts` `KINDS` | every material is a Stage kind (warmed before the first frame) |
-| the page's error surface | `src/app/main.ts` `showError` | a panel over the view; uncaught errors and rejections land there |
+| the page's error surface | `src/app/page.ts` `showError` | a panel over the view; uncaught errors and rejections land there |
 | time | `src/sim/time.ts` | `TICK` = 5 game s; 1x = 60 game s per real s |
 
 ## Traps
@@ -109,6 +120,15 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
   15 km² seed 2 had none.
 - **Tiles share one index buffer.** A tile let go must drop it before its geometry is disposed (`Terrain.forget`), or
   three frees the GPU buffer under every tile still drawn.
+
+- **A plant step's cost is its grazers and its fires**, not its plants: the plant loop is skipped outside the growing
+  season. 2–3 ms a step on one thread (73 a year: a century in about 20 s).
+- **Seed rain reaches every cell.** Too much of it and a far meadow fills with woods as fast as the edge advances
+  (test/plants.test.ts, "woods advance at their edge"); broadleaf 0.0005 and pine 0.001 a year keep the edge ahead.
+- **The fields' settling depends on where they start.** Fewer than about 150 years of spin-up leaves the broadleaf
+  growing and the pine shrinking through the first century (5–10 %); 160 keeps the drift under 6 %.
+- **An instanced mesh of no instances cannot be drawn** (WebGPU: a zero-size binding): a world without agents adds
+  no agents' mesh (`WorldView.meshes`).
 
 ## Known debt
 

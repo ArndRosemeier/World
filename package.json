@@ -17,12 +17,15 @@
     "sim": "node --import tsx tools/sim/headless.ts",
     "testbed": "node --import tsx tools/sim/headless.ts --agents 10000 --days 2 --storm 30 --check",
     "gate": "bash scripts/gate.sh",
-    "shot": "node tools/shot/shot.mjs"
+    "shot": "node tools/shot/shot.mjs",
+    "observe": "node --import tsx tools/observatory/observe.ts"
   },
   "dependencies": {
     "@futuremagic/core": "file:vendor/assetgenerator/packages/core",
+    "@futuremagic/instances": "file:vendor/assetgenerator/packages/instances",
     "@futuremagic/land": "file:vendor/assetgenerator/packages/land",
     "@futuremagic/stage": "file:vendor/assetgenerator/packages/stage",
+    "@futuremagic/vegetation": "file:vendor/assetgenerator/packages/vegetation",
     "three": "^0.186.1"
   },
   "devDependencies": {

@@ -52,6 +52,16 @@ test('ground tiles: neighbours share their edge, a child its parent\'s points, a
   const again = buildTile(w, 4, 8, 8);
   assert.deepEqual(again.positions, a.positions);
   assert.deepEqual(again.colors, a.colors);
+  assert.deepEqual(again.plants, a.plants);
+  // The living cover shows on soil only: never on the sea, all of it on most of the land.
+  let soil = 0, land = 0;
+  for (let v = 0; v < SIDE * SIDE; v++) {
+    const y = a.heights[v]!, k = a.plants[v]!;
+    assert.ok(k >= 0 && k <= 1, `vertex ${v}: plants ${k}`);
+    if (y < 0) assert.equal(k, 0, `vertex ${v} is in the sea`);
+    else if (y > 5) { land++; if (k > 0.9) soil++; }
+  }
+  assert.ok(soil > 0.6 * land, `the living cover shows on most of the land: ${soil} of ${land} vertices`);
   // Every vertex where its tile says it is; the skirt hangs under its edge.
   const { x0, z0, step } = tileBounds(4, 8, 8);
   assert.equal(a.positions[0], x0); assert.equal(a.positions[2], z0);

@@ -8,6 +8,7 @@ import { FATIGUE, HOURS_TO_FULL, HUNGER, NEED_NAMES, NEEDS, THIRST } from './nee
 import { SALT, worldRandom } from './random';
 import { DAY, HOUR } from './time';
 import { befriend } from './mind/memory';
+import { plantFields } from './plants';
 import { IDLE, mutable, NONE, ownMind, placeDistance2, RELATIONS, rewake, SimState, TRAITS, WANDER } from './state';
 
 export { MAP_SIZE };
@@ -60,7 +61,9 @@ export function genesis(o: GenesisOptions): SimState {
   const counts = PLACE_KINDS.map((k) => Math.round(k.perKm2 * km2));
   const placeCount = counts.reduce((s, c) => s + c, 0);
   const dragons = o.dragons ?? [];
-  const state = SimState.allocate(seed, size, o.agents, placeCount, dragons.length, o.shared ?? false);
+  const site = land.site;
+  const state = SimState.allocate(seed, size, o.agents, placeCount, dragons.length, site.n, o.shared ?? false);
+  plantFields(state, site);
   const m = mutable(state), p = m.places, a = m.agents, mind = ownMind(state);
   dragons.forEach((d, k) => {
     m.dragons.t0[k] = d.t0; m.dragons.x0[k] = d.x0; m.dragons.z0[k] = d.z0; m.dragons.x1[k] = d.x1; m.dragons.z1[k] = d.z1;

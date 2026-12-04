@@ -7,6 +7,7 @@
 | The one gate | `bash scripts/gate.sh` | typecheck, then `npm test` |
 | Cognition testbed | `npm run testbed` | 10,000 agents, two game days, a dragon storm on day 2; fails when a budget breaks (below); CI, at most 2 min |
 | Build | `npm run build` | typecheck and bundle |
+| The observatory (M2's gate) | `npm run observe -- --seeds 1-4 --years 100 --check` | a century on seeds 1–4, a process each; CI, at most 2 min (26 s on 4 cores) |
 
 The budgets follow MasterWorld's (Arnd, 2026-11-01): a suite that creeps to minutes stops being run. A check that
 needs longer (a week of game time, many seeds) is a separate script, never part of `npm test`.
@@ -29,6 +30,18 @@ to 7.6 ms of thought per agent per game day, 76 CPU-seconds for 10,000, so a day
 the threads shared the work perfectly; and they do not yet (see docs/ARCHITECTURE.md, "Known debt": deliberation
 inside the tick).
 
+## The observatory's gate
+
+`npm run observe -- --check` (tools/observatory/observe.ts) fails unless every seed's century, counted each summer:
+
+| What | Bound | Seeds 1–4, 2026-12-04 |
+| --- | --- | --- |
+| sound | every cover in [0, 1], every count finite | ok |
+| each guild bounded | within 50–150 % of its mean mass | 70–146 % |
+| no drift | the last 20 years' mean within 20 % of the first 20's | −5.6 to +4.7 % |
+| the grazers live on | at least 0.05 a hectare on average, within a third and three times their mean | 1.75–3.69 a hectare, 59–151 % |
+| the pattern holds | at least 70 % of the land keeps its main cover from year 50 to 100 | 94.6–96.9 % |
+
 ## What the tests prove
 
 - `test/determinism.test.ts`: same seed, same hash; another seed, another hash; the hash does not depend on the number
@@ -40,4 +53,9 @@ inside the tick).
 - `test/determinism.test.ts` also runs a dragon storm on 1 and 7 shards.
 - `test/sim.test.ts`: the invariants of the state (every claim held by exactly one agent, no place over capacity or
   below zero stock, legs end at their places), the commit's rule for a contested place, the tables' layout.
+- `test/plants.test.ts`: the year and its growing season; the room a site gives each guild; a world opens on settled
+  fields (woods where there is room for them, grazers in the open); woods advance from their edge, slower where
+  grazers eat the seedlings; history without minds grows the same fields as the commit.
+- `test/determinism.test.ts` also grows the fields in the commit on 1 and 5 shards.
+- `test/map.test.ts`: the map's colours (sea, woods, meadow, a fresh burn, autumn, the grazers' layer).
 - `tools/guards/guards.test.mjs`: banned patterns, layers, the duplication ratchet (rules.json).

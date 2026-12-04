@@ -3,6 +3,8 @@
  * should run (`target`); the worker runs ticks up to it and reports what it costs. A sequence counter, odd while a
  * commit writes, lets the view read the agents without a torn leg (`readConsistent`).
  */
+import type { River } from '@futuremagic/land';
+import type { Site } from '../land/site';
 import type { SharedState } from '../sim/state';
 import { newBuffer } from '../sim/table';
 
@@ -21,6 +23,14 @@ export interface WorldRequest {
   readonly shards: number;
   /** The testbed's dragon storm (sim/events.ts `dragonStorm`), starting this many game hours in; none if left out. */
   readonly storm?: number;
+  /** Whether the view draws the 2D map, which needs the ground's cells and the rivers (`WorldReady.map`). */
+  readonly map?: boolean;
+}
+
+/** What the 2D map draws besides the shared state: the ground's cells (land/site.ts) and the rivers. */
+export interface MapGround {
+  readonly site: Site;
+  readonly rivers: readonly River[];
 }
 
 /** The worker's first answer: the state to draw from and the link's block. */
@@ -28,6 +38,8 @@ export interface WorldReady {
   readonly type: 'ready';
   readonly shared: SharedState;
   readonly control: SharedArrayBuffer;
+  /** Sent when the request asked for the map. */
+  readonly map?: MapGround;
 }
 
 export interface WorldFailed {

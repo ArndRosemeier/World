@@ -15,7 +15,7 @@ self.addEventListener('message', (e: MessageEvent<LandAsk>) => {
     const t0 = performance.now();
     const mesh = buildTile(world, ask.level, ask.i, ask.j);
     const answer: LandAnswer = { type: 'tile', mesh, ms: performance.now() - t0 };
-    self.postMessage(answer, [mesh.positions.buffer, mesh.normals.buffer, mesh.colors.buffer, mesh.heights.buffer]);
+    self.postMessage(answer, [mesh.positions.buffer, mesh.normals.buffer, mesh.colors.buffer, mesh.plants.buffer, mesh.heights.buffer]);
   } catch (err) {
     const answer: LandAnswer = { type: 'error', message: err instanceof Error ? err.stack ?? err.message : String(err) };
     self.postMessage(answer);

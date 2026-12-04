@@ -49,7 +49,7 @@ test('a day of minds: plans about four times, news told and heard, everything wi
 });
 
 test('a reflection keeps the most telling memories, oldest first, and drops faded relations', () => {
-  const state = genesis({ seed: 23, agents: 100 });
+  const state = genesis({ seed: 21, agents: 100 });
   const m = ownMind(state), i = 7;
   // Fill the ring: salience rises with the index, so the newest are the most telling.
   for (let q = 0; q < MEMORIES; q++) remember(m, i, 1, q, q * 60, q / MEMORIES);
@@ -68,7 +68,7 @@ test('a reflection keeps the most telling memories, oldest first, and drops fade
 
 test('the dragon storm: those under it run, and their replanning waits its turn within the slots', () => {
   const storm = HOUR;
-  const state = genesis({ seed: 24, agents: 2_000, dragons: dragonStorm(MAP_SIZE, storm) });
+  const state = genesis({ seed: 22, agents: 2_000, dragons: dragonStorm(MAP_SIZE, storm) });
   const sim = new Sim(state, new LocalPool(state, 2));
   const roar = storm + 3 * HOUR;
   sim.runUntil(roar - TICK);

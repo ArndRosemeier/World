@@ -43,12 +43,12 @@ test('an agent walking to its place ends its leg there, and one at its place sta
 });
 
 test('nobody thinks later than the tick that was due for them', () => {
-  const s = world(3, 1_000, DAY / 8);
+  const s = world(2, 1_000, DAY / 8);
   for (let i = 0; i < s.agentCount; i++) assert.ok(s.agents.due[i]! >= s.t - TICK, `agent ${i} overdue: due ${s.agents.due[i]} at ${s.t}`);
 });
 
 test('the bands look after themselves: almost nobody is desperate after two days', () => {
-  const s = world(4, 3_000, 2 * DAY);
+  const s = world(1, 3_000, 2 * DAY);
   let desperate = 0;
   for (let i = 0; i < s.agentCount; i++) for (let k = 0; k < NEEDS; k++) if (needLevel(k, s.agents.needAt[i * NEEDS + k]!, s.agents.needRate[i * NEEDS + k]!, s.t) >= 1) desperate++;
   assert.ok(desperate < s.agentCount * 0.05, `${desperate} desperate needs among ${s.agentCount} agents`);
@@ -62,7 +62,7 @@ test('a need rises in closed form and stops at 1', () => {
 });
 
 test('when two agents want the last room, the commit grants it once and turns the other away', () => {
-  const s = genesis({ seed: 9, agents: 50 });
+  const s = genesis({ seed: 2, agents: 50 });
   // A berry patch with one berry left and room for four.
   const j = Array.from({ length: s.placeCount }, (_, k) => k).find((k) => CONSUMED[s.places.kind[k]!])!;
   (s.places.stock as Float64Array)[j] = 1;

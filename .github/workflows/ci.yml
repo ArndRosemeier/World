@@ -27,6 +27,8 @@ jobs:
         run: node tools/guards/budget.mjs 55 70 -- npm test
       - name: The cognition testbed (10,000 agents, two days, a dragon storm, budgets checked)
         run: node tools/guards/budget.mjs 60 120 -- npm run testbed
+      - name: The observatory (a century of the fields on four seeds, M2's gate)
+        run: node tools/guards/budget.mjs 60 120 -- npm run observe -- --seeds 1-4 --years 100 --check
 
   build:
     name: Build

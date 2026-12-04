@@ -5,7 +5,7 @@
  */
 import { ThreadPool, type ThreadHandle } from '../sim/pool';
 import { SimState } from '../sim/state';
-import { Link, type WorldFailed, type WorldReady, type WorldRequest } from './link';
+import { Link, type MapGround, type WorldFailed, type WorldReady, type WorldRequest } from './link';
 
 function webThread(): ThreadHandle {
   const w = new Worker(new URL('./thinker.web.ts', import.meta.url), { type: 'module', name: 'thinker' });
@@ -28,6 +28,8 @@ export interface World {
   readonly link: Link;
   /** Rejects when the simulation stops with an error (its message, for the page's error surface). */
   readonly failed: Promise<never>;
+  /** The ground the 2D map draws, when it was asked for. */
+  readonly map?: MapGround;
 }
 
 /** Starts the simulation worker and resolves once the world exists. */
@@ -38,7 +40,7 @@ export function startWorld(req: WorldRequest): Promise<World> {
     const failed = new Promise<never>((_, rej) => { fail = rej; });
     failed.catch(() => {}); // observed by the caller once it has the world; before that, `reject` carries the error
     w.addEventListener('message', (e: MessageEvent<WorldReady | WorldFailed>) => {
-      if (e.data.type === 'ready') resolve({ state: new SimState(e.data.shared), link: new Link(e.data.control), failed });
+      if (e.data.type === 'ready') resolve({ state: new SimState(e.data.shared), link: new Link(e.data.control), failed, ...(e.data.map ? { map: e.data.map } : {}) });
       else { const err = new Error(`simulation: ${e.data.message}`); reject(err); fail(err); }
     });
     w.addEventListener('error', (e) => { const err = new Error(`simulation worker: ${e.message || 'failed to load'}`); reject(err); fail(err); });
