@@ -102,6 +102,7 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
 | the eye | `src/app/camera.ts` `EagleCamera` | zoom to the cursor from 4 m to 60 km (about 55 km across), pan by grabbing the ground (a ray marched over the drawn ground), turn and tilt; keeps above the ground |
 | what is drawn | `src/app/view.ts` `WorldView` | agents, places, animals (a block of the kind's size and colour, turned along its leg; birds up while they fly), people (a post of their height and their people's colour, children smaller) and huts (each people's shape, round their site) as instanced markers, sized by `markerScale` to stay a few pixels wide (shrinking above 8 km, `farShrink`, so the land shows from far); dragons as a dart with a ring for their reach; agents running from one in red |
 | materials | `src/app/materials.ts` `KINDS` | every material is a Stage kind (warmed before the first frame) |
+| the surface shader (proof) | `src/app/surface/` `surfaceMaterial`, `LookTable`, `SurfaceDraw` | looks as table rows, one shader for every solid thing; bench `shaders.html` (docs/SHADERS.md) |
 | the page's error surface | `src/app/page.ts` `showError` | a panel over the view; uncaught errors and rejections land there |
 | time | `src/sim/time.ts` | `TICK` = 5 game s; 1x = 60 game s per real s |
 

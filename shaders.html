@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>World · shader bench</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { margin: 0; height: 100%; background: #10141a; color: #e8e4da; font: 13px/1.45 system-ui, sans-serif; overflow: hidden; }
+      #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+      #hud { position: fixed; left: 12px; top: 10px; white-space: pre; padding: 8px 10px; background: #0b0e12b8; border-radius: 6px; font-variant-numeric: tabular-nums; }
+      #error { position: fixed; inset: 0; z-index: 10; padding: 40px; white-space: pre-wrap; background: #1b0e0ef2; color: #ffd9d2; font: 14px/1.5 ui-monospace, monospace; overflow: auto; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="hud">building…</div>
+    <div id="error" hidden></div>
+    <script type="module" src="/src/app/bench/shaders.ts"></script>
+  </body>
+</html>

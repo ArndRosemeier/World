@@ -18,7 +18,8 @@
     "testbed": "node --import tsx tools/sim/headless.ts --agents 10000 --days 2 --storm 30 --check",
     "gate": "bash scripts/gate.sh",
     "shot": "node tools/shot/shot.mjs",
-    "observe": "node --import tsx tools/observatory/observe.ts"
+    "observe": "node --import tsx tools/observatory/observe.ts",
+    "bench:shaders": "node tools/shot/bench.mjs"
   },
   "dependencies": {
     "@futuremagic/core": "file:vendor/assetgenerator/packages/core",
