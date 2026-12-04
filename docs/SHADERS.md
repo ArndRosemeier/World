@@ -38,20 +38,19 @@ cloud's software GPU (SwiftShader) runs every branch of the pattern loop for eve
 
 ## The view on the set (2026-12-04)
 
-World's view draws with three material shaders and three's output transform, whatever is in sight:
+World's view draws with two material shaders and three's output transform, whatever is in sight:
 
 | Shader | Kind | Draws |
 | --- | --- | --- |
 | ground | `GROUND` (`src/app/materials.ts`) | the land's tiles and the open sea (the sea carries the ground's attributes: its colour, no plants) |
-| surface | `SURFACE` (`src/app/materials.ts`, @futuremagic/stage) | every marker (agents, places, animals, people and huts far off, dragons), the huts near the eye and the trees and shrubs near it; their looks in `src/app/looks.ts` |
-| crowd figure | Actors' own (`src/app/figures.ts`) | the people near the eye: one table-driven shader for every kind of body (open: whether it moves onto the surface) |
+| surface | `SURFACE` (`src/app/materials.ts`; the shader is `@futuremagic/stage`'s `Surface`) | every marker (agents, places, animals, people and huts far off, dragons), the huts, trees and shrubs near the eye (their looks in `src/app/looks.ts`), and the people near the eye: Actors' crowd figures (0.40.0) draw through `SURFACE_TABLES`, their hair layers of its albedo array, their poses frames of its atlas, their colours rows of its palette |
 | outputColorTransform | three's | tone mapping and sRGB |
 
 Census in a village up close (seed 1, year 6, `npm run check:shaders`, SwiftShader): before, 10 builds (terrain, sea
-twice, hut, marker four times alike, crowd figure, the output transform); after, 4, none built twice.
+twice, hut, marker four times alike, crowd figure, the output transform); after, 4, none built twice; with the crowd figures on the surface (Actors 0.40.0), 3.
 
-Held by two checks: the guard `material` (tools/guards/rules.json) fails on a material made outside `materials.ts`,
-`surface/surface.ts` and `figures.ts` (the bench excepted); `npm run check:shaders` opens the view in a village and
+Held by two checks: the guard `material` (tools/guards/rules.json) fails on a material made outside `materials.ts` (the
+bench excepted); `npm run check:shaders` opens the view in a village and
 fails on a shader outside the set or one built twice alike (a slow check, about 4 minutes on SwiftShader).
 
 What the surface gives a new thing without a new shader: a look row (colour, roughness, metal, clear coat, sheen,

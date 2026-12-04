@@ -14,12 +14,13 @@ import { buildCrowdFigures, Character, randomConfig, type CrowdKindSpec } from '
 import { RACE_STYLES, type HumanParams, type RaceId, type RGB } from '@actors/human';
 import HumanWorker from '@actors/human/worker?worker';
 import type { CrowdFigures, CrowdMan } from '@actors/three';
-import { createNodeCrowdFigureMaterial, nodeMaterials } from '@actors/three/webgpu';
+import { nodeMaterials } from '@actors/three/webgpu';
 import { deriveSeed, Rng } from '@futuremagic/core';
 import { Box3, Color, Quaternion, SRGBColorSpace, Vector3, type WebGPURenderer } from 'three/webgpu';
 import { aliveAt, BUILDING, CARRYING, DAY, FELLING, FEMALE, hutSpot, movingAt, PEOPLES, positionAt, RUNNING, WALKING, WORKING, YEAR, type SimState } from '../sim';
 import type { Ground } from './camera';
 import { NearEye } from './nearEye';
+import { SURFACE_TABLES } from './materials';
 
 /** Where the build serves Actors' pack (`npm run packs` fills public/packs). */
 const PACK = `${import.meta.env.BASE_URL}packs/human/manifest.json`;
@@ -148,7 +149,7 @@ export class FolkFigures {
       peoples.push({ kinds: names, hair, heights: [] });
     }
     say('Dressing the people: baking their bodies…');
-    const figures = await buildCrowdFigures(workbench, { material: createNodeCrowdFigureMaterial, builds, kinds, clips: [...CLIPS] });
+    const figures = await buildCrowdFigures(workbench, { surface: SURFACE_TABLES, builds, kinds, clips: [...CLIPS] });
     const box = new Box3();
     for (const p of peoples) for (const name of p.kinds) {
       const kind = figures.kinds.get(name);

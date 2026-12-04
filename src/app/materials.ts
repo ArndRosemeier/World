@@ -8,8 +8,8 @@
  *   animals), one shader whatever it is: what a thing looks like is a row of the look table (looks.ts), where it
  *   stands an instance (`SurfaceDraw`).
  *
- * The people near the eye are Actors' crowd figures, drawn with Actors' own material (figures.ts), one shader for all
- * of them, until Actors draws through the surface.
+ * The people near the eye are Actors' crowd figures (figures.ts), drawn through the same surface (`SURFACE_TABLES`):
+ * their looks are rows of its table, their hair layers of its albedo array, their poses frames of its atlas.
  */
 import { Kinds, INSTANCE_ATTRIBUTES, Surface, SURFACE_ATTRIBUTES } from '@futuremagic/stage';
 import { swayed, WIND_DIR, woodsFromAfar } from '@futuremagic/vegetation/node';
