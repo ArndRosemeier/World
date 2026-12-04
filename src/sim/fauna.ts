@@ -77,10 +77,13 @@ const SCRAPS = 0.5;
 const SCAVENGE = 5_000;
 /**
  * A band's hunters: the chance a day of bringing down an animal at best (a good band, game thick), and the game a km²
- * (animals, weighted by how much they like them) at which it is half that. So hunting falls off as the game thins and
- * the herds hold on near people (about half their numbers where people are thick).
+ * (animals, weighted by how much they like them and how thick their kind is) at which it is half that. So hunting
+ * falls off as the game thins and the herds hold on near people (about half their numbers where people are thick).
+ * Hunters go after the kinds that are thick in their reach: a kind counts by its animals a km² there over that and
+ * `PEOPLE_KIND_HALF` (a hunter's switching from scarce game to plentiful), so a kind grown thick is hunted down and
+ * one grown thin is spared, which damps the swings of game and its wild hunters.
  */
-const PEOPLE_HUNT = 0.04, PEOPLE_FIND_HALF = 10;
+const PEOPLE_HUNT = 0.06, PEOPLE_FIND_HALF = 10, PEOPLE_KIND_HALF = 3;
 /** Wanderers over the neck: chance a day while a kind is below its `immigrate` count and the neck is open. */
 const ARRIVALS = 1 / 45;
 const NECK_OPEN: readonly [number, number] = [0.3, 0.85];
@@ -157,6 +160,8 @@ interface Fauna {
   brood: Brood;
   /** A hunter's choice of prey: the groups it could go after, and what each is worth. */
   pickG: Int32Array; pickV: Float64Array;
+  /** The people's hunts: each kind's animals a km² in a band's reach; each kind's animals by cell, summed (`gameGrid`), and the day they were counted for. */
+  inReach: Float64Array; game: Float64Array; gameSat: Float64Array; gameKey: number;
   /** A capacity per kind (no season), for the start's numbers. */
   total: Float64Array;
   /** Coarse grids to work in (one, and one per kind). */
@@ -198,7 +203,8 @@ function faunaOf(state: SimState): Fauna {
     equiv: new Float64Array(G), young: new Float64Array(G), breeder: new Int32Array(G), hasMale: new Uint8Array(G),
     inCell: new Int32Array(G), cellStart: new Int32Array(cells + 1), cellOf: new Int32Array(G).fill(-1), cellFill: new Int32Array(cells), wander: new Uint8Array(G),
     alive: new Int32Array(SPECIES_COUNT), males: new Int32Array(SPECIES_COUNT), animalAt, groupAt: { next: 0, top: G },
-    pickG: new Int32Array(G), pickV: new Float64Array(G), total: new Float64Array(SPECIES_COUNT),
+    pickG: new Int32Array(G), pickV: new Float64Array(G), total: new Float64Array(SPECIES_COUNT), inReach: new Float64Array(SPECIES_COUNT),
+    game: new Float64Array(SPECIES_COUNT * cells), gameSat: new Float64Array(SPECIES_COUNT * sat), gameKey: -1,
     tmp: new Float64Array(cells), gridB: new Float64Array(SPECIES_COUNT * cells),
     ground: groundOf(state, land), killed: new Int32Array(G), kills: 0,
     herd: saltedSeed(state.seed, SALT.herd), life, m,
@@ -828,17 +834,26 @@ function wander(state: SimState, f: Fauna, g: number, day: number, t0: number): 
  */
 export function huntedByPeople(state: SimState, x: number, z: number, reach: number, like: ArrayLike<number>, skill: number, hunters: number, salted: number, band: number, day: number, t0: number, stats: FaunaStats): number {
   if (state.animalSlots === 0) return NONE;
-  const f = faunaOf(state), G = f.m.groups, A = f.m.animals, n = groupsNear(state, f, x, z, reach);
+  const f = faunaOf(state), G = f.m.groups, A = f.m.animals, km2 = (Math.PI * reach * reach) / 1e6, thick = f.inReach;
+  // Whether the hunters find game today, from each kind's numbers in reach (the cells `groupsNear` looks in).
+  gameGrid(f);
+  const c = cellAt(state, f, x, z), r = Math.ceil(reach / COARSE);
   let total = 0;
-  for (let q = 0; q < n; q++) {
-    const g = f.pickG[q]!, v = like[G.species[g]!]! * f.count[g]!;
-    f.pickV[q] = v;
-    total += v;
+  for (let s = 0; s < SPECIES_COUNT; s++) {
+    thick[s] = like[s]! > 0 ? box(f.gameSat, s * f.sat, f.cs, c, r) / km2 : 0;
+    total += (like[s]! * thick[s]! * thick[s]!) / (thick[s]! + PEOPLE_KIND_HALF);
   }
   if (total <= 0) return NONE;
-  const density = total / ((Math.PI * reach * reach) / 1e6);
-  if (streamRandom(salted, band, day, 0) >= (PEOPLE_HUNT * skill * Math.min(1, hunters / 4) * density) / (density + PEOPLE_FIND_HALF)) return NONE;
-  let u = streamRandom(salted, band, day, 1) * total, q = 0;
+  if (streamRandom(salted, band, day, 0) >= (PEOPLE_HUNT * skill * Math.min(1, hunters / 4) * total) / (total + PEOPLE_FIND_HALF)) return NONE;
+  // Which group: by the worth of each within reach.
+  const n = groupsNear(state, f, x, z, reach);
+  let sum = 0;
+  for (let q = 0; q < n; q++) {
+    const s = G.species[f.pickG[q]!]!, v = (like[s]! * f.count[f.pickG[q]!]! * thick[s]!) / (thick[s]! + PEOPLE_KIND_HALF);
+    f.pickV[q] = v;
+    sum += v;
+  }
+  let u = streamRandom(salted, band, day, 1) * sum, q = 0;
   for (; q < n - 1 && u >= f.pickV[q]!; q++) u -= f.pickV[q]!;
   const g = f.pickG[q]!, a = f.start[g]!, count = f.start[g + 1]! - a;
   if (count === 0) return NONE;
@@ -853,6 +868,16 @@ export function huntedByPeople(state: SimState, x: number, z: number, reach: num
     return i;
   }
   return NONE;
+}
+
+/** Each kind's animals in each cell of the day's index (`index`: as `groupsNear` finds them), summed; once a day. */
+function gameGrid(f: Fauna): void {
+  if (f.gameKey === f.dayKey) return;
+  f.gameKey = f.dayKey;
+  const game = f.game, cells = f.cells, species = f.m.groups.species;
+  game.fill(0);
+  for (let c = 0; c < cells; c++) for (let q = f.cellStart[c]!; q < f.cellStart[c + 1]!; q++) { const g = f.inCell[q]!; game[species[g]! * cells + c] += f.count[g]!; }
+  for (let s = 0; s < SPECIES_COUNT; s++) buildSat(game, s * cells, f.gameSat, s * f.sat, f.cs);
 }
 
 /** The meat on animal `i` at time `t`, kg. */

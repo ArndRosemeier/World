@@ -7,7 +7,7 @@
 | The one gate | `bash scripts/gate.sh` | typecheck, then `npm test` |
 | Cognition testbed | `npm run testbed` | 10,000 agents, two game days, a dragon storm on day 2; fails when a budget breaks (below); CI, at most 2 min |
 | Build | `npm run build` | typecheck and bundle |
-| The observatory (M2's and M3's gates) | `npm run observe -- --seeds 1-4 --years 50 --check` | 50 years of fields and animals on seeds 1–4, a process each; CI (a job of its own), at most 2 min, a warning past 100 s (86 s in CI, 80 s on 4 cores here, 2026-12-04) |
+| The observatory (M2's, M3's and M4's gates) | `npm run observe -- --seeds 1-4 --years 50 --check` | 50 years of fields, animals and people on seeds 1–4, a process each; 93 s on 4 cores here (2026-12-04). CI runs a job per seed (`--seeds N`), each at most 2 min, a warning past 100 s |
 
 The budgets follow MasterWorld's (Arnd, 2026-11-01): a suite that creeps to minutes stops being run. A check that
 needs longer (a week of game time, many seeds) is a separate script, never part of `npm test`.
@@ -32,9 +32,9 @@ inside the tick).
 
 ## The observatory's gate
 
-`npm run observe -- --check` (tools/observatory/observe.ts) fails unless every seed's 50 years of fields and animals,
-counted each summer, hold (ledger rows 20 and 24; `--no-animals --years 100` still runs M2's century of the fields
-alone):
+`npm run observe -- --check` (tools/observatory/observe.ts) fails unless every seed's 50 years of fields, animals and
+people, counted each summer, hold (ledger rows 20, 24 and 29; `--no-people` runs the fields and animals alone,
+`--no-animals --years 100` M2's century of the fields alone):
 
 | What | Bound | Seeds 1–4, 2026-12-04 |
 | --- | --- | --- |
@@ -47,6 +47,18 @@ alone):
 | the many hold steady | a kind of 100 or more on average within a third and three times its mean | 48–146 % |
 | the animals do not drift | such a kind's mean over the last quarter within half and twice its mean over the first half | 65–141 % |
 | room | the living under 90 % of the animal slots | at most 58 % |
+
+M4's rows, "villages form from needs alone, on many seeds" (ledger row 29):
+
+| What | Bound | Seeds 1–4, 2026-12-04 |
+| --- | --- | --- |
+| every people lives on | each of the five alive every summer | ok (the fewest: 19 dwarves, on seed 2) |
+| villages form from needs alone | none at the start; the first by year 15; at least 3 on average over the last 10 summers | the first in year 2 on every seed; 10.7–13.9 |
+| the peoples hold | all of them within half and three times their number at the start, every summer | 593–635 at the start, 84–191 %, 890–1,130 at the end |
+| room | the living under half of the person slots | at most 3 % |
+
+With the people the animals' rows hold too (seeds 1–4: every kind alive in at least 98 % of the summers, the widest
+swing 55–153 % of a mean).
 
 ## What the tests prove
 
@@ -68,5 +80,10 @@ alone):
   fields, animals and groups day by day; a copy of the world goes on exactly like the original, all through a year
   and on the evening wanderers come over the neck (no state hides in a cache); a year's births, arrivals and deaths
   add up, and every kill is a hunted death; every group can say why it is where it is.
+- `test/people.test.ts` (M4): every people's row is sound and every standing set; a world opens with every people's
+  bands on land, within 1.5 km of fresh water, apart from folk they fear; a living run and a history run give the same
+  people day by day, and every body thought and sleeps by its band's camp at midnight; a copy of the world goes on
+  exactly like the original through a year; a year's births and deaths add up and every animal killed by people is
+  a kill; every band can say why it is where it is.
 - `test/map.test.ts`: the map's colours (sea, woods, meadow, a fresh burn, autumn, the grazers' layer).
 - `tools/guards/guards.test.mjs`: banned patterns, layers, the duplication ratchet (rules.json).

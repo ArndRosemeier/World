@@ -3,7 +3,7 @@
 One screen, overwritten in place; true before a report reaches Arnd. Decisions go to the ledger, not here.
 
 ```
-reconciled: branch claude/project-thread-aqhn7e (M3 first animals, ledger rows 21–25) · 2026-12-04
+reconciled: branch claude/project-thread-aqhn7e (M4 first people, ledger rows 26–31) · 2026-12-04
 
 DONE  | M0 | sim core, headless runner, view, cognition testbed (npm run testbed, in CI) | src=docs/DESIGN.md
 DONE  | M1 | @futuremagic/land (AssetGenerator #225, #226), MasterWorld on it (#606, golden unchanged), the peninsula, places on land, ground tiles in the view, eye to 60 km | src=docs/DESIGN.md
@@ -13,10 +13,13 @@ DONE  | M2 | living plants: fields of four guilds a hectare, small grazers, fire
 QUEUE | M2+ | trees as 3D models near the eye (@futuremagic/vegetation, instanced) over the crowns on the ground | src=ledger row 18
 DONE  | M3 | first animals: 15 kinds (beasts and birds) living from the fields and each other, herds and packs planning as one, history mode; living and history agree (test/fauna.test.ts); 50 years stable in the observatory (in CI); dots, legend and inspector on the map, blocks in 3D | src=docs/DESIGN.md
 QUEUE | M3+ | the library's animal models near the eye (WildMesh3D from PrivateAssets, loaded at run time with a licence note; never in this repo) | src=ledger row 21
+DONE  | M4 | first people: five peoples (humans, dwarves, elves, halflings, orcs) as data, factions and standings, bands that gather, hunt and move by need, villages with huts, stores and fields from needs alone; living and history agree (test/people.test.ts); the gate on seeds 1–4 (villages from year 2, 11–14 late; in CI, a job per seed); camps, villages, crops and people on the map, huts and people in 3D | src=docs/DESIGN.md
 QUEUE | M4+ | farm animals, with the settlements | src=ledger row 22
-QUEUE | M4 | first people: bands settle, villages emerge | src=docs/DESIGN.md
+QUEUE | M4+ | Actors' bodies for the people near the eye (races by name; children the adult body with child proportions) | src=ledger row 26
+QUEUE | tune | the dwarves thin on every seed (72–85 at the start, 19–49 after 50 years) while the humans double; the gate holds | src=ledger row 29
+QUEUE | v2 | standings that change with contact, feuds and raids (conflict); trade (economy) | src=ledger row 27
 QUEUE | fix | seeds 6 and 7 break the fields' grass bounds (77–153 %, drift +34 %) with or without animals; the gate's seeds 1–4 pass | src=ledger row 24
-QUEUE | engine | deliberation as jobs that take game time, off the tick barrier (before M4; testbed --burn 1: 4 threads 1.2-1.6x one) | src=docs/ARCHITECTURE.md
+QUEUE | engine | deliberation as jobs that take game time, off the tick barrier (before full minds for heroes, v2; M4's people think in the day step; testbed --burn 1: 4 threads 1.2-1.6x one) | src=ledger row 28
 QUEUE | debt | per-shard timing wheel instead of reading every wake each tick (past 20,000 agents) | src=docs/ARCHITECTURE.md
 QUEUE | debt | test agents walk straight lines over sea and mountains; ways over the land and the saddle's weather rule (the animals' neck opens by season only: fauna.ts NECK_OPEN) | src=ledger row 13
 

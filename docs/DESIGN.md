@@ -138,3 +138,36 @@ behind the clock slows instead of minds getting dumber. Caps: ~150 relations, a 
 - Not yet: the library's animal models near the eye (WildMesh3D from the private PrivateAssets repo, with a licence
   note in the built game, never in this repository); farm animals come with the settlements (ledger row 22).
 - Next is M4, the first people.
+
+## M4 status
+
+- Done: five peoples from the start (Arnd's pick; ledger row 26), as data (`src/sim/peoples.ts`): humans on the coasts
+  and in the valleys, dwarves in the mesas and mountains, elves in the old woods, halflings on the meadows and low
+  hills, orcs on the open uplands. Each has its own span of life and pace of children, its own foods (six wild foods
+  by guild and season: roots, berries, nuts, pine nuts, the shore, fish), game, tilling, huts and land. One set of
+  rules for all (`src/sim/people.ts`). Their bodies are Actors' races by name; children are the adult body with child
+  proportions there, never with anatomy.
+- Done: the first factions (ledger row 27): a faction id on every band and site and a table of how each stands
+  towards each (`STANDING`, −1..1); the first factions are the peoples, and bands keep their camps clear of folk they
+  fear. Standings that change with contact, feuds and raids are v2 (conflict).
+- Done: the people's lives as one step a game day (`peopleDay`, after the animals'), the same in the living world and
+  in history (ledger row 28): the wild food of every square kilometre grows by its season and spoils; each band
+  gathers within its people's reach, hunts the animals (taken off their lives), traps the small grazers, reaps its
+  fields, eats and stores; condition, deaths (illness, old age, hunger, cold without a roof) and children; bands split
+  and join; each band plans its camp as one (stay, or move to the best place it knows within 12 km: food for its
+  mouths, water, its people's land, a roof in winter, its fields, safety) and says why.
+- Done: villages from needs alone (ledger row 29): where food holds a band stays, builds huts against the winter,
+  stores under its roofs, tills fields in spring (its people's way: elves never) and comes back to them; a site lived
+  in most of the year (85 %) by 30 or more, with 5 huts or more, is a village. Nothing places a village.
+- Done: M4's gate, "villages form from needs alone, on many seeds": the observatory runs 50 years of fields, animals
+  and people on seeds 1–4 and checks them (docs/CHECKS.md): every people lives on, no village at the start, the first
+  by year 15, at least 3 on average over the last ten summers, the peoples within half and three times their start.
+- Done: the people in the living world (`src/sim/folk.ts`): each body walks with its band, goes out to forage twice a
+  day if grown, comes back at midday and evening, sleeps at the camp; never changes a life. The 2D map draws camps,
+  villages, fields under crops and every person (a click says who they are and why their band is where it is); the 3D
+  view draws people as posts of their height and colour and huts round their sites. The view opens without the
+  testbed's agents now (`?agents=10000` brings them back; ledger row 30).
+- Done: one seam for each idea animals and people share (Arnd: *"I am just worrying about code and function
+  duplications"*): a life's mechanics (`src/sim/life.ts`), a body's thinker and placing bodies with their group
+  (`src/sim/bodies.ts`), the coarse grids; the duplication guard is green with every baselined pair explained.
+- Not yet: Actors' bodies near the eye; farm animals (ledger row 22); trade, conflict and changing standings (v2).
