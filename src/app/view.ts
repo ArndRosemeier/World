@@ -6,17 +6,19 @@
  * a post of its people's height and colour (peoples.ts), a child's smaller; a hut a block of its people's kind (a
  * longhouse long, a smial low, an elf's flet up in the trees). Near the eye the people round the point it looks at are
  * Actors' bodies instead of posts (figures.ts), and the huts there houses (huts.ts); the library's animal models near
- * the eye come later (docs/BOARD.md).
+ * the eye come later (docs/BOARD.md). From high up the people's and animals' markers give way to the overlays' glowing
+ * dots (overlay.ts), and the testbed's places are drawn only while their overlay is shown.
  */
 import { writeBlock, writeRange, writeScaled, writeTint, type SurfaceDraw } from '@futuremagic/stage';
 import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, Mesh, RingGeometry, type BufferGeometry } from 'three/webgpu';
 import type { Link } from '../host/link';
-import { ACT, aliveAt, hutSpot, CONSUMED, dragonAt, FLEE_SECONDS, movingAt, NEEDS, PEOPLES, positionAt, siteStandsAt, RUNNING, SPECIES, stockAt, TRAVEL, WALKING, WANDER, YEAR, type SimState } from '../sim';
+import { ACT, hutSpot, CONSUMED, dragonAt, eachAnimal, eachPerson, FLEE_SECONDS, heightAt, NEEDS, PEOPLES, positionAt, siteStandsAt, SPECIES, stockAt, TRAVEL, WANDER, YEAR, type SimState } from '../sim';
 import type { Ground } from './camera';
 import type { FolkFigures } from './figures';
 import type { HutModels } from './huts';
 import { MARKER_LOOK } from './looks';
 import { SURFACE_TABLES } from './materials';
+import { OverlayView, PLACES } from './overlay';
 import { TREES_REACH } from './trees';
 
 // Colours picked by eye, in sRGB (three's Color(hex) converts them to linear).
@@ -36,9 +38,8 @@ const DRAGON = new Color('#3a0d0a');
 const DRAGON_REACH = new Color('#e0402a');
 /** How high above the ground the dragons fly, metres. */
 const DRAGON_ALTITUDE = 80;
-/** Each kind's colour (sRGB in species.ts; three's Color(hex) converts it), and how high its birds fly, metres. */
+/** Each kind's colour (sRGB in species.ts; three's Color(hex) converts it). */
 const ANIMAL = SPECIES.map((sp) => new Color(sp.colour));
-const BIRD_ALTITUDE = 25;
 /** Each people's colour, and its huts' (its colour in the brown of wood, stone and turf). */
 const FOLK = PEOPLES.map((pe) => new Color(pe.colour));
 const HUT = PEOPLES.map((pe) => new Color(pe.colour).lerp(new Color('#6b5a44'), 0.55));
@@ -95,13 +96,12 @@ export class WorldView {
   private placesScale = -1;
   private placesGround = -1;
 
-  /** `ground`: the ground's height as drawn, which the markers stand on. */
-  constructor(private readonly state: SimState, private readonly link: Link, private readonly ground: Ground) {
+  /** `ground`: the ground's height as drawn, which the markers stand on; `overlays`: which overlays are shown. */
+  constructor(private readonly state: SimState, private readonly link: Link, private readonly ground: Ground, private readonly overlays: OverlayView) {
     const person = new CylinderGeometry(0.28, 0.32, 1.8, 6).translate(0, 0.9, 0);
     this.agents = markers(person, state.agentCount);
     this.agents.count = state.agentCount;
     this.places = markers(new CylinderGeometry(4, 4, 0.3, 14).translate(0, 0.15, 0), state.placeCount);
-    this.places.count = state.placeCount;
     const block = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
     this.animals = markers(block, state.animalSlots);
     this.folk = markers(person, state.personSlots);
@@ -138,6 +138,7 @@ export class WorldView {
       this.hutModels?.place(this.state, t, focusX, focusZ, eyeDist, this.ground, ground);
       this.readFolk(t, eyeHeight); this.readHuts(t, eyeHeight);
     });
+    this.giveWay(eyeHeight);
     for (const draw of [this.agents, this.animals, this.folk, this.huts]) draw.send();
     if (this.state.dragonCount) this.readDragons(t, markerScale(eyeHeight, 24, 30));
     // Places change slowly: their stock is drawn twice a game hour, or when the scale changes.
@@ -147,6 +148,16 @@ export class WorldView {
       this.places.send();
     }
     return clean;
+  }
+
+  /**
+   * From high up the overlays' dots stand for the people and animals (counted still, for the HUD); the testbed's places
+   * are drawn while their overlay is shown, near the ground.
+   */
+  private giveWay(eyeHeight: number): void {
+    const far = OverlayView.covers(eyeHeight);
+    if (far) this.animals.count = this.folk.count = 0;
+    this.places.count = this.overlays.isShown(PLACES.key) && !far ? this.state.placeCount : 0;
   }
 
   private readAgents(t: number, s: number): void {
@@ -170,17 +181,14 @@ export class WorldView {
     const st = this.state, A = st.animals, B = st.bodies, d = this.animals.data;
     for (let s = 0; s < SPECIES.length; s++) this.scales[s] = markerScale(eyeHeight, SPECIES[s]!.length, 5);
     let n = 0;
-    for (let i = 0; i < st.animalSlots; i++) {
-      if (!aliveAt(A.species, A, i, t)) continue;
+    eachAnimal(st, t, this.pos, (i) => {
       const s = A.species[i]!, sp = SPECIES[s]!, k = this.scales[s]!;
-      positionAt(B, i, t, this.pos);
       const x = this.pos[0]!, z = this.pos[1]!, dx = B.x1[i]! - B.x0[i]!, dz = B.z1[i]! - B.z0[i]!;
-      const mode = B.mode[i]!, flying = sp.flies && (mode === RUNNING || (mode === WALKING && movingAt(B, i, t)));
       const yaw = dx * dx + dz * dz > 1e-6 ? Math.atan2(dx, dz) : 0;
-      writeBlock(d, n, x, z, sp.length * 0.35 * k, sp.height * k, sp.length * k, this.ground(x, z) + (flying ? BIRD_ALTITUDE : 0), yaw);
+      writeBlock(d, n, x, z, sp.length * 0.35 * k, sp.height * k, sp.length * k, this.ground(x, z) + heightAt(st, i, t), yaw);
       paint(d, n, ANIMAL[s]!);
       n++;
-    }
+    });
     this.animals.count = n;
     this.animalsShown = n;
   }
@@ -190,15 +198,14 @@ export class WorldView {
     const st = this.state, P = st.persons, d = this.folk.data;
     const k = markerScale(eyeHeight, 0.6, 4), figured = this.figures?.shown;
     let n = 0;
-    for (let i = 0; i < st.clock.folkTop[0]!; i++) {
-      if (!aliveAt(P.people, P, i, t) || figured?.[i]) continue;
+    eachPerson(st, t, this.pos, (i) => {
+      if (figured?.[i]) return;
       const p = P.people[i]!, pe = PEOPLES[p]!, grown = Math.min(1, (t - P.born[i]!) / YEAR / pe.maturity);
-      positionAt(st.folk, i, t, this.pos);
       const x = this.pos[0]!, z = this.pos[1]!, h = (pe.height / 1.8) * (0.45 + 0.55 * grown);
       writeBlock(d, n, x, z, k, h * k, k, this.ground(x, z), 0);
       paint(d, n, FOLK[p]!);
       n++;
-    }
+    });
     this.folk.count = n;
     this.folkShown = n;
   }

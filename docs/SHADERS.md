@@ -38,12 +38,13 @@ cloud's software GPU (SwiftShader) runs every branch of the pattern loop for eve
 
 ## The view on the set (2026-12-04)
 
-World's view draws with two material shaders and three's output transform, whatever is in sight:
+World's view draws with three material shaders and three's output transform, whatever is in sight:
 
 | Shader | Kind | Draws |
 | --- | --- | --- |
 | ground | `GROUND` (`src/app/materials.ts`) | the land's tiles and the open sea (the sea carries the ground's attributes: its colour, no plants) |
 | surface | `SURFACE` (`src/app/materials.ts`; the shader is `@futuremagic/stage`'s `Surface`) | every marker (agents, places, animals, people and huts far off, dragons), the huts, trees and shrubs near the eye (their looks in `src/app/looks.ts`), and the people near the eye: Actors' crowd figures (0.40.0) draw through `SURFACE_TABLES`, their hair layers of its albedo array, their poses frames of its atlas, their colours rows of its palette |
+| glow | `GLOW` (`src/app/materials.ts`) | the overlays' dots (`src/app/overlay.ts`): an instanced quad each, a fixed size in pixels, blended over the view, not lit, not tone-mapped; a camp's ring (a strength below 0). Its own shader because it is a job the surface cannot do: blended light, sized on the screen (2026-12-04, ledger row 39) |
 | outputColorTransform | three's | tone mapping and sRGB |
 
 Census in a village up close (seed 1, year 6, `npm run check:shaders`, SwiftShader): before, 10 builds (terrain, sea
@@ -73,5 +74,8 @@ look's translucency.
   without a moss layer. Read such nodes into a `toVar()` before the loop.
 - **A material's `setupPosition` is not the shadow pass's.** The shadow pass draws with its own material and borrows
   only the position node: skinning and placement go in `positionNode`, or casters stand at the origin.
+- **A TSL `select` on a comparison of an attribute read in the fragment went wrong.** The glow's ring (`iGlow.w < 0`)
+  drew as a filled square on SwiftShader; a float from `step` and `mix` instead of `select` draws it right. And WGSL's
+  `pow` is undefined for a negative base: square a difference by multiplying it.
 - **Instanced attributes in separate buffers run out**: 7 vertex attributes and 6 instance attributes were 13 buffers,
   past WebGPU's 8; interleave them.

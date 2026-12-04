@@ -12,6 +12,25 @@ export const $ = <T extends HTMLElement>(id: string): T => {
   return el as T;
 };
 
+/** A new element of the page, with `text` in it: the one way the page builds its parts. */
+export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+/**
+ * A button that opens and closes a panel, `opened` run on each opening. It lets go of the focus after a press: the
+ * space bar pauses, and must not press the button again.
+ */
+export function panelButton(button: HTMLButtonElement, panel: HTMLElement, opened?: () => void): void {
+  button.addEventListener('click', () => {
+    panel.hidden = !panel.hidden;
+    button.blur();
+    if (!panel.hidden) opened?.();
+  });
+}
+
 /** The page's one error surface: a panel over the view that says what went wrong. */
 export function showError(what: string, err: unknown): void {
   const panel = $('error');
@@ -81,8 +100,7 @@ export function clockText(t: number): string {
 /** The speed buttons along the bottom: one per label, the chosen one lit; returns the function that lights it. */
 export function speedButtons(labels: readonly string[], choose: (i: number) => void): (chosen: number) => void {
   const buttons = labels.map((label, i) => {
-    const b = document.createElement('button');
-    b.textContent = label;
+    const b = element('button', label);
     b.addEventListener('click', () => choose(i));
     $('speeds').append(b);
     return b;
@@ -108,20 +126,16 @@ export function whatsNew(): void {
   try { seen = localStorage.getItem(SEEN); } catch { /* storage blocked: the button stays lit */ }
   button.classList.toggle('fresh', seen !== VERSION);
   for (const e of HISTORY) {
-    const h = document.createElement('h3');
-    h.textContent = `v${e.version} · ${new Date(`${e.date}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`;
-    const list = document.createElement('ul');
-    for (const c of e.changes) list.appendChild(document.createElement('li')).textContent = c;
+    const h = element('h3', `v${e.version} · ${new Date(`${e.date}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`);
+    const list = element('ul');
+    for (const c of e.changes) list.append(element('li', c));
     panel.append(h, list);
   }
-  const credits = document.createElement('p'), link = document.createElement('a');
-  link.href = `${import.meta.env.BASE_URL}${CREDITS}`; link.target = '_blank'; link.rel = 'noopener'; link.textContent = CREDITS;
+  const credits = element('p'), link = element('a', CREDITS);
+  link.href = `${import.meta.env.BASE_URL}${CREDITS}`; link.target = '_blank'; link.rel = 'noopener';
   credits.append('The people\'s bodies, hair, clothes and motions come from free assets; their makers are credited in ', link, '.');
   panel.append(credits);
-  button.addEventListener('click', () => {
-    panel.hidden = !panel.hidden;
-    button.blur(); // the space bar pauses, it must not press the button again
-    if (panel.hidden) return;
+  panelButton(button, panel, () => {
     button.classList.remove('fresh');
     try { localStorage.setItem(SEEN, VERSION); } catch { /* storage blocked */ }
   });

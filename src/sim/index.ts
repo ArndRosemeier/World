@@ -11,8 +11,8 @@ export { commit, emptyStats, passTime, PLAN_UNITS, REFLECT_UNITS, type CommitSta
 export * from './plants';
 export * from './species';
 export { activeAt, CHASE, FEED } from './beasts';
-export { BUILDING, CARRYING, DEAD, FELLING, GRAZING, MODES, RESTING, RUNNING, UNPLACED, WALKING } from './bodies';
-export { aliveAt } from './life';
+export { BUILDING, CARRYING, DEAD, FELLING, FLIGHT_HEIGHT, GRAZING, heightAt, MODES, RESTING, RUNNING, UNPLACED, WALKING } from './bodies';
+export { aliveAt, eachAnimal, eachPerson } from './life';
 export { CAUSES, COARSE, KILLED, emptyFaunaStats, FEMALE, faunaCensus, HUNGER, HUNTED, inDen, MALE, MISHAP, OLD_AGE, P_DEN, P_FEED, P_FOOD, P_HUNT, P_SAFE, P_SCAVENGE, P_SEEK, P_STAY, P_WANDER, PURPOSES, type FaunaCensus, type FaunaStats } from './fauna';
 export * from './peoples';
 export { clearedShares, clearingRadius, hutSpot, TREE_AREA } from './camp';

@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.005",
+    "date": "2026-12-04",
+    "changes": [
+      "Overlays from high up: every person is a glowing dot in their people's colour, every animal one by its way of life (grazers teal, hunters red, omnivores yellow, birds blue), and every camp or village a glowing ring in its people's colour. They fade in as the eye rises past 300 m; from 400 m up they replace the grey posts and blocks.",
+      "The Overlays button (bottom left) picks what is shown, each people and each kind of animal, with how many are alive; the page remembers your choice."
+    ]
+  },
+  {
     "version": "0.004",
     "date": "2026-12-04",
     "changes": [

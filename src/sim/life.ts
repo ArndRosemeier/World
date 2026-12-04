@@ -4,9 +4,9 @@
  * of old age and hunger, a death if its threshold is passed), and the coarse grid of square kilometres they count on.
  */
 import { smoothstep } from '@futuremagic/core';
-import { UNPLACED } from './bodies';
+import { UNPLACED, type Lives } from './bodies';
 import { streamRandom } from './random';
-import { EMPTY } from './state';
+import { EMPTY, positionAt, type Legs, type SimState } from './state';
 import { DAY } from './time';
 
 export const FEMALE = 0, MALE = 1;
@@ -14,6 +14,25 @@ export const FEMALE = 0, MALE = 1;
 /** Whether life `i` (its kind in `kind`: species, people) is alive at `t`: in a used slot, born, not yet dead. */
 export function aliveAt(kind: ArrayLike<number>, L: { readonly born: ArrayLike<number>; readonly diesAt: ArrayLike<number> }, i: number, t: number): boolean {
   return kind[i] !== EMPTY && L.born[i]! <= t && L.diesAt[i]! > t;
+}
+
+/** Calls `f(i)` for each life of a table alive at `t` (its kind in `kind`, slots below `top`), `pos` holding where it is then. */
+function eachAlive(kind: ArrayLike<number>, L: Pick<Lives, 'born' | 'diesAt'>, top: number, legs: Legs, t: number, pos: Float64Array, f: (i: number) => void): void {
+  for (let i = 0; i < top; i++) {
+    if (!aliveAt(kind, L, i, t)) continue;
+    positionAt(legs, i, t, pos);
+    f(i);
+  }
+}
+
+/** Calls `f(i)` for each animal alive at `t`, with `pos` holding where it is then ([x, z]). The one walk over the living animals. */
+export function eachAnimal(st: SimState, t: number, pos: Float64Array, f: (i: number) => void): void {
+  eachAlive(st.animals.species, st.animals, st.animalSlots, st.bodies, t, pos, f);
+}
+
+/** Calls `f(i)` for each person alive at `t`, with `pos` holding where they are then ([x, z]). The one walk over the living people. */
+export function eachPerson(st: SimState, t: number, pos: Float64Array, f: (i: number) => void): void {
+  eachAlive(st.persons.people, st.persons, st.clock.folkTop[0]!, st.folk, t, pos, f);
 }
 
 /** How fast condition follows feeding: a day's share (about three weeks to settle). */
