@@ -42,7 +42,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Fifty years of the fields and the animals on four seeds (M2's and M3's gates)
-        run: node tools/guards/budget.mjs 60 120 -- npm run observe -- --seeds 1-4 --years 50 --check
+        run: node tools/guards/budget.mjs 100 120 -- npm run observe -- --seeds 1-4 --years 50 --check
 
   build:
     name: Build

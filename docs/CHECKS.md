@@ -7,7 +7,7 @@
 | The one gate | `bash scripts/gate.sh` | typecheck, then `npm test` |
 | Cognition testbed | `npm run testbed` | 10,000 agents, two game days, a dragon storm on day 2; fails when a budget breaks (below); CI, at most 2 min |
 | Build | `npm run build` | typecheck and bundle |
-| The observatory (M2's and M3's gates) | `npm run observe -- --seeds 1-4 --years 50 --check` | 50 years of fields and animals on seeds 1–4, a process each; CI (a job of its own), at most 2 min (80 s on 4 cores here) |
+| The observatory (M2's and M3's gates) | `npm run observe -- --seeds 1-4 --years 50 --check` | 50 years of fields and animals on seeds 1–4, a process each; CI (a job of its own), at most 2 min, a warning past 100 s (86 s in CI, 80 s on 4 cores here, 2026-12-04) |
 
 The budgets follow MasterWorld's (Arnd, 2026-11-01): a suite that creeps to minutes stops being run. A check that
 needs longer (a week of game time, many seeds) is a separate script, never part of `npm test`.
