@@ -1,9 +1,10 @@
 /**
  * What both pages (the 3D view, main.ts, and the 2D map, map.ts) share: the page's elements, its one error surface,
- * the URL options and the clock's words.
+ * the URL options, the clock's words and the version with its change history.
  */
 import { GraphicsUnavailable } from '@futuremagic/stage';
 import { DAY, YEAR } from '../sim/time';
+import HISTORY from './changes.json';
 
 export const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -20,9 +21,22 @@ export function showError(what: string, err: unknown): void {
   console.error(what, err);
 }
 
-/** The simulation's threads share memory, which the browser allows only to a cross-origin isolated page. */
-export function needIsolation(): void {
-  if (!crossOriginIsolated) throw new Error('This page must be cross-origin isolated (COOP and COEP headers) to share memory between the simulation threads. Serve it with `npm run dev` or `npm run preview`.');
+/** How long a first visit to the built site waits for its service worker to reload the page (ms). */
+const ISOLATING_MS = 10_000;
+
+/**
+ * The simulation's threads share memory, which the browser allows only to a cross-origin isolated page. The dev and
+ * preview servers send the headers; the built site (GitHub Pages, which cannot) gets them from a service worker
+ * (vite.config.ts `isolate`), which on a first visit reloads the page once it is in place: until then this waits.
+ */
+export async function needIsolation(): Promise<void> {
+  if (crossOriginIsolated) return;
+  const worker = navigator.serviceWorker;
+  if (worker && !worker.controller && document.querySelector('script[data-isolate]')) {
+    $('status').textContent = 'Setting up the page (once)…';
+    await new Promise((resolve) => setTimeout(resolve, ISOLATING_MS));
+  }
+  throw new Error('This page must be cross-origin isolated (COOP and COEP headers) to share memory between the simulation threads. Serve it with `npm run dev` or `npm run preview`; on the built site, reload once (a service worker adds them), in a desktop browser with WebGPU (Chrome or Edge).');
 }
 
 /** Whether the URL has the option `name` (with or without a value). */
@@ -74,4 +88,41 @@ export function speedButtons(labels: readonly string[], choose: (i: number) => v
     return b;
   });
   return (chosen) => buttons.forEach((b, i) => b.classList.toggle('on', i === chosen));
+}
+
+/** The world's version: the newest entry of its change history (src/app/changes.json, 0.001 a merge). */
+export const VERSION = HISTORY[0]!.version;
+/** Where the browser keeps the last version whose changes were seen (a convenience: without it the button just stays lit). */
+const SEEN = 'world.seenVersion';
+/** The credits for Actors' assets, served beside the page (vite.config.ts `credits`). */
+const CREDITS = 'credits.txt';
+
+/**
+ * The "What's new" button (bottom right, with the version): opens the change history, newest first, and the credits
+ * for the people's bodies, hair and clothes. Lit while this browser has not seen the newest version's changes.
+ */
+export function whatsNew(): void {
+  const button = $<HTMLButtonElement>('news'), panel = $('history');
+  button.textContent = `What's new · v${VERSION}`;
+  let seen: string | null = null;
+  try { seen = localStorage.getItem(SEEN); } catch { /* storage blocked: the button stays lit */ }
+  button.classList.toggle('fresh', seen !== VERSION);
+  for (const e of HISTORY) {
+    const h = document.createElement('h3');
+    h.textContent = `v${e.version} · ${new Date(`${e.date}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`;
+    const list = document.createElement('ul');
+    for (const c of e.changes) list.appendChild(document.createElement('li')).textContent = c;
+    panel.append(h, list);
+  }
+  const credits = document.createElement('p'), link = document.createElement('a');
+  link.href = `${import.meta.env.BASE_URL}${CREDITS}`; link.target = '_blank'; link.rel = 'noopener'; link.textContent = CREDITS;
+  credits.append('The people\'s bodies, hair, clothes and motions come from free assets; their makers are credited in ', link, '.');
+  panel.append(credits);
+  button.addEventListener('click', () => {
+    panel.hidden = !panel.hidden;
+    button.blur(); // the space bar pauses, it must not press the button again
+    if (panel.hidden) return;
+    button.classList.remove('fresh');
+    try { localStorage.setItem(SEEN, VERSION); } catch { /* storage blocked */ }
+  });
 }

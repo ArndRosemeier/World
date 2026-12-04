@@ -46,7 +46,7 @@ const LEGEND_MS = 500;
 const DOT = SPECIES.map((sp) => (sp.hunting ? 1.8 : sp.flies ? 0.9 : 1));
 
 export async function mapPage(): Promise<void> {
-  needIsolation();
+  await needIsolation();
   const seed = option('seed', 1), agents = option('agents', 0), start = startTime(agents > 0);
   const shards = option('shards', Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)));
   const speeds = agents > 0 ? SPEEDS_WITH_MINDS : SPEEDS_WITHOUT_MINDS;

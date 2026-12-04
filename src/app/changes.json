@@ -1,0 +1,13 @@
+[
+  {
+    "version": "0.001",
+    "date": "2026-12-04",
+    "changes": [
+      "The world has a version number and this list. Every change from here on raises it by 0.001 and says here what it brings.",
+      "The world runs on GitHub Pages: open it in a desktop browser with WebGPU (Chrome or Edge). The first visit reloads once to set itself up.",
+      "Up close the woods are real trees and shrubs that sway in the wind and let the sun through their leaves; farther off simpler trees, and past 1 km the woods painted on the ground.",
+      "Huts are drawn only as far as the trees are, so none stands in painted woods; the elves' platforms sit between big oaks and lindens.",
+      "Where things stood before this: a 24 km peninsula whose plants grow, burn and spread; animals that graze, hunt and raise young; five peoples who gather, hunt, fell trees and build their huts stage by stage."
+    ]
+  }
+]

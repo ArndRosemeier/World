@@ -10,6 +10,7 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
     "types": ["node", "vite/client", "@webgpu/types"]
   },
   "include": ["src/**/*.ts", "test/**/*.ts", "tools/**/*.ts", "vite.config.ts"]

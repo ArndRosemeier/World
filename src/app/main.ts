@@ -17,7 +17,7 @@ import { FIGURES_BUILD, FolkFigures } from './figures';
 import { HutModels } from './huts';
 import { mapPage } from './map';
 import { KINDS, standInAttribute } from './materials';
-import { $, clockText, hasOption, needIsolation, option, runText, showError, speedButtons, startTime } from './page';
+import { $, clockText, hasOption, needIsolation, option, runText, showError, speedButtons, startTime, whatsNew } from './page';
 import { Terrain } from './terrain';
 import { TreeView } from './trees';
 import { WorldView } from './view';
@@ -25,7 +25,7 @@ import { WorldView } from './view';
 const SPEEDS = [0, 1, 10, 100, 1000] as const;
 
 async function main(): Promise<void> {
-  needIsolation();
+  await needIsolation();
   const seed = option('seed', 1), agents = option('agents', 0);
   const shards = option('shards', Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)));
   let speedIndex = Math.max(0, SPEEDS.indexOf(option('speed', 1) as (typeof SPEEDS)[number]));
@@ -141,4 +141,5 @@ async function main(): Promise<void> {
 
 window.addEventListener('error', (e) => showError('Something went wrong', e.error ?? e.message));
 window.addEventListener('unhandledrejection', (e) => showError('Something went wrong', e.reason));
+whatsNew();
 (hasOption('map') ? mapPage() : main()).catch((e) => showError('The world could not start', e));

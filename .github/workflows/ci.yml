@@ -21,6 +21,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: One new version a merge (src/app/changes.json, tools/guards/version.mjs)
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --depth=1 origin ${{ github.base_ref }}
+          node tools/guards/budget.mjs 5 30 -- node tools/guards/version.mjs FETCH_HEAD
       - name: Typecheck
         run: node tools/guards/budget.mjs 30 120 -- npm run typecheck
       - name: Tests and guards
