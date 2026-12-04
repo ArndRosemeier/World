@@ -67,9 +67,10 @@ export class LocalPool implements ThinkPool {
   dispose(): void {}
 }
 
-// The control block shared with the threads: Int32 slots.
-const EPOCH = 0, DONE = 1, STOP = 2, FAILED = 3, ERR_LEN = 4;
-const CONTROL_INTS = 8;
+// The control block shared with the threads: Int32 slots. EPOCH is the tick the threads are asked to think; each
+// thread writes the epoch it last finished into its own slot (FINISHED + its index), then rings DONE. The main thread
+// waits until every thread's slot holds the epoch: a count of rings could be fooled by a thread that rang twice.
+const EPOCH = 0, DONE = 1, STOP = 2, FAILED = 3, ERR_LEN = 4, FINISHED = 8;
 const ERR_BYTES = 2048;
 /** A think phase takes milliseconds; this long without a shard finishing means a thread is gone. */
 const STALL_MS = 30_000;
@@ -86,6 +87,8 @@ export interface ThinkerInit {
   /** The thread's layer stats (LAYER_STATS float64). */
   readonly stats: SharedArrayBuffer;
   readonly options: ThinkOptions;
+  /** The thread's index (1 and up; the calling thread thinks shard 0): its FINISHED slot in the control block. */
+  readonly index: number;
 }
 
 /** A thread as the pool needs it: Node's Worker and the browser's Worker are both wrapped into this (src/host). */
@@ -121,13 +124,13 @@ export class ThreadPool implements ThinkPool {
   static async start(state: SimState, n: number, spawn: (index: number) => ThreadHandle, options: ThinkOptions = {}): Promise<ThreadPool> {
     if (!(state.shared.agents instanceof SharedArrayBuffer)) throw new Error('ThreadPool: the state must live in SharedArrayBuffers (genesis with shared: true)');
     if (!(n >= 1)) throw new Error(`ThreadPool: needs at least one shard, got ${n}`);
-    const control = new SharedArrayBuffer(CONTROL_INTS * 4), error = new SharedArrayBuffer(ERR_BYTES);
+    const control = new SharedArrayBuffer((FINISHED + n) * 4), error = new SharedArrayBuffer(ERR_BYTES);
     const ranges = shardsOf(state, n);
     const buffers = ranges.map((r) => Intents.allocate(capacityOf(r), true));
     const statBuffers = ranges.map(() => new SharedArrayBuffer(LAYER_STATS * 8));
     const threads = ranges.slice(1).map((_, s) => spawn(s + 1));
     const ready = threads.map((t) => t.ready());
-    threads.forEach((t, s) => t.post({ state: state.shared, intents: buffers[s + 1]!, range: ranges[s + 1]!, control, error, stats: statBuffers[s + 1]!, options }));
+    threads.forEach((t, s) => t.post({ state: state.shared, intents: buffers[s + 1]!, range: ranges[s + 1]!, control, error, stats: statBuffers[s + 1]!, options, index: s + 1 }));
     try {
       await Promise.all(ready);
     } catch (err) {
@@ -144,25 +147,36 @@ export class ThreadPool implements ThinkPool {
     return sumStats(this.stats);
   }
 
+  /** How many threads have not yet finished `epoch`. */
+  private pending(epoch: number): number {
+    let left = 0;
+    for (let s = 1; s <= this.threads.length; s++) if (Atomics.load(this.control, FINISHED + s) !== epoch) left++;
+    return left;
+  }
+
   think(): void {
     if (this.disposed) throw new Error('ThreadPool: think after dispose');
     const c = this.control, n = this.threads.length;
-    Atomics.store(c, DONE, 0);
-    Atomics.add(c, EPOCH, 1);
+    const epoch = Atomics.add(c, EPOCH, 1) + 1;
     Atomics.notify(c, EPOCH);
     this.local.thinker.shard(this.local.range, this.shards[0]!);
     // A shard's think takes tens of microseconds at 1x: spin a little before sleeping, since waking a sleeping
     // thread costs about as much as the work.
-    for (let spin = 0; spin < SPIN && Atomics.load(c, DONE) < n; spin++);
-    for (let done = Atomics.load(c, DONE); done < n; done = Atomics.load(c, DONE)) {
-      if (Atomics.wait(c, DONE, done, STALL_MS) === 'timed-out' && Atomics.load(c, DONE) === done) {
-        throw new Error(`ThreadPool: ${n - done} of ${n} thinker threads gave no answer for ${STALL_MS / 1000} s (a thread died?)`);
+    for (let spin = 0; spin < SPIN && this.pending(epoch) > 0; spin++);
+    for (let rung = Atomics.load(c, DONE); this.pending(epoch) > 0; rung = Atomics.load(c, DONE)) {
+      if (Atomics.wait(c, DONE, rung, STALL_MS) === 'timed-out' && Atomics.load(c, DONE) === rung) {
+        throw new Error(`ThreadPool: ${this.pending(epoch)} of ${n} thinker threads gave no answer for ${STALL_MS / 1000} s (a thread died?)`);
       }
     }
     if (Atomics.load(c, FAILED)) {
       const msg = new TextDecoder().decode(this.error.slice(0, Atomics.load(c, ERR_LEN)));
       throw new Error(`thinker thread failed: ${msg}`);
     }
+  }
+
+  /** Test seam: a wake-up that comes late, after the threads thought the tick (test/determinism.test.ts). */
+  lateWakeForTests(): void {
+    Atomics.notify(this.control, EPOCH);
   }
 
   dispose(): void {
@@ -188,7 +202,9 @@ export function serveThinker(init: ThinkerInit, ready: () => void): void {
   ready();
   for (;;) {
     for (let spin = 0; spin < SPIN && Atomics.load(c, EPOCH) === epoch; spin++);
-    Atomics.wait(c, EPOCH, epoch);
+    // Sleep until the epoch really moves: a wake-up may come late, after this thread already thought that tick (the
+    // main thread paused between moving the epoch and waking), and must not make it think the tick again.
+    while (Atomics.load(c, EPOCH) === epoch) Atomics.wait(c, EPOCH, epoch);
     epoch = Atomics.load(c, EPOCH);
     if (Atomics.load(c, STOP)) return;
     try {
@@ -197,6 +213,7 @@ export function serveThinker(init: ThinkerInit, ready: () => void): void {
       const bytes = new TextEncoder().encode(`shard [${init.range.lo}, ${init.range.hi}) + animals [${init.range.alo}, ${init.range.ahi}): ${e instanceof Error ? e.stack ?? e.message : String(e)}`).slice(0, ERR_BYTES);
       if (Atomics.compareExchange(c, FAILED, 0, 1) === 0) { err.set(bytes); Atomics.store(c, ERR_LEN, bytes.length); }
     }
+    Atomics.store(c, FINISHED + init.index, epoch);
     Atomics.add(c, DONE, 1);
     Atomics.notify(c, DONE);
   }
