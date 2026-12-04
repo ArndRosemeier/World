@@ -5,13 +5,15 @@
  * kind's size and colour (species.ts), turned the way it goes; a bird's is up in the air while it flies. A person's is
  * a post of its people's height and colour (peoples.ts), a child's smaller; a hut a block of its people's kind (a
  * longhouse long, a smial low, an elf's flet up in the trees). Near the eye the people round the point it looks at are
- * Actors' bodies instead of posts (figures.ts); the library's animal models near the eye come later (docs/BOARD.md).
+ * Actors' bodies instead of posts (figures.ts), and the huts there houses (huts.ts); the library's animal models near
+ * the eye come later (docs/BOARD.md).
  */
 import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, InstancedBufferAttribute, InstancedMesh, Mesh, RingGeometry } from 'three/webgpu';
 import type { Link } from '../host/link';
-import { ACT, aliveAt, CONSUMED, dragonAt, FLEE_SECONDS, movingAt, NEEDS, PEOPLES, positionAt, siteStandsAt, RUNNING, SPECIES, stockAt, TRAVEL, WALKING, WANDER, YEAR, type SimState } from '../sim';
+import { ACT, aliveAt, hutSpot, CONSUMED, dragonAt, FLEE_SECONDS, movingAt, NEEDS, PEOPLES, positionAt, siteStandsAt, RUNNING, SPECIES, stockAt, TRAVEL, WALKING, WANDER, YEAR, type SimState } from '../sim';
 import type { Ground } from './camera';
 import type { FolkFigures } from './figures';
+import type { HutModels } from './huts';
 import { MARKER } from './materials';
 
 // Colours picked by eye, in sRGB (three's Color(hex) converts them to linear).
@@ -37,15 +39,6 @@ const BIRD_ALTITUDE = 25;
 /** Each people's colour, and its huts' (its colour in the brown of wood, stone and turf). */
 const FOLK = PEOPLES.map((pe) => new Color(pe.colour));
 const HUT = PEOPLES.map((pe) => new Color(pe.colour).lerp(new Color('#6b5a44'), 0.55));
-/** Each people's hut: width, height, length (m), and how high it stands (an elf's flet is up in the trees). */
-const HUT_SHAPE: Readonly<Record<string, readonly [number, number, number, number]>> = {
-  human: [4, 3, 5, 0], dwarf: [5, 3.5, 5, 0], elf: [4, 1, 4, 7], halfling: [5, 1.6, 5, 0], orc: [5, 3.5, 11, 0],
-};
-const HUTS = PEOPLES.map((pe) => {
-  const shape = HUT_SHAPE[pe.key];
-  if (!shape) throw new Error(`view: no hut shape for the ${pe.plural}`);
-  return shape;
-});
 /** At most this many huts are drawn. */
 const MAX_HUTS = 8_192;
 
@@ -79,6 +72,8 @@ export class WorldView {
   readonly huts: InstancedMesh;
   /** The people near the eye as bodies, once they are built (main.ts builds them the first time the eye comes near). */
   figures: FolkFigures | null = null;
+  /** The huts near the eye as models (huts.ts); the view draws no blocks for the sites they show. */
+  hutModels: HutModels | null = null;
   /** Agents running from a dragon at the last update; animals, people and huts drawn. */
   frightened = 0;
   animalsShown = 0;
@@ -87,6 +82,7 @@ export class WorldView {
   private readonly pos = new Float64Array(2);
   private readonly scales = new Float64Array(SPECIES.length);
   private readonly ahead = new Float64Array(2);
+  private readonly spot = new Float64Array(3);
   private placesShownAt = -Infinity;
   private placesScale = -1;
   private placesGround = -1;
@@ -150,6 +146,7 @@ export class WorldView {
     const clean = this.link.readConsistent(() => {
       this.readAgents(t, s); this.readAnimals(t, eyeHeight);
       this.figures?.place(this.state, t, focusX, focusZ, eyeDist, this.ground);
+      this.hutModels?.place(this.state, t, focusX, focusZ, eyeDist, this.ground, ground);
       this.readFolk(t, eyeHeight); this.readHuts(t, eyeHeight);
     });
     for (const mesh of [this.agents, this.animals, this.folk, this.huts]) {
@@ -224,24 +221,24 @@ export class WorldView {
     this.folkShown = n;
   }
 
-  /** The huts of the peoples' sites at `t`: round each site's middle, a block each of its people's shape. */
+  /** The huts of the peoples' sites at `t` not drawn as models: round each site's middle (`hutSpot`), a block each of its people's shape. */
   private readHuts(t: number, eyeHeight: number): void {
     const st = this.state, S = st.sites, m = this.huts.instanceMatrix.array as Float32Array, c = this.huts.instanceColor!.array as Float32Array;
-    const k = markerScale(eyeHeight, 5, 4);
+    const k = markerScale(eyeHeight, 5, 4), modelled = this.hutModels?.shown;
     let n = 0;
     for (let s = 0; s < st.siteSlots && n < MAX_HUTS; s++) {
-      if (!siteStandsAt(S, s, t)) continue;
-      const p = S.people[s]!, [w, h, l, up] = HUTS[p]!, col = HUT[p]!;
+      if (!siteStandsAt(S, s, t) || modelled?.[s]) continue;
+      const p = S.people[s]!, [w, h, l, up] = PEOPLES[p]!.hutShape, col = HUT[p]!;
       for (let q = 0; q < S.huts[s]! && n < MAX_HUTS; q++) {
-        // A sunflower's spiral: each hut a golden angle on from the last, farther out as there are more.
-        const a = q * 2.399963, r = (6 + 7 * Math.sqrt(q)) * Math.min(k, 3), x = S.x[s]! + r * Math.cos(a), z = S.z[s]! + r * Math.sin(a);
-        writeBlock(m, n, x, z, w * k, h * k, l * k, this.ground(x, z) + up, a);
+        hutSpot(S, s, q, Math.min(k, 3), this.spot);
+        const x = this.spot[0]!, z = this.spot[1]!;
+        writeBlock(m, n, x, z, w * k, h * k, l * k, this.ground(x, z) + up, this.spot[2]!);
         c[n * 3] = col.r; c[n * 3 + 1] = col.g; c[n * 3 + 2] = col.b;
         n++;
       }
     }
     this.huts.count = n;
-    this.hutsShown = n;
+    this.hutsShown = n + (this.hutModels?.huts ?? 0);
   }
 
   /** The dragons in the air at `t`, heading along their flight, and the reach of their fright around them. */

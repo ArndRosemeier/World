@@ -7,13 +7,15 @@
  *  - At night it sleeps by the camp.
  *  - By day a grown one goes out to forage: two trips, morning and afternoon, to a spot in its people's reach, works
  *    there a while, comes back to the camp at midday and at evening. Children and the old keep near the camp.
+ *  - On a day its people build at its band's site (SITE `building`), some of the grown ones build instead (as many as
+ *    find room round the hut, `ROOM`), at the hut going up (`hutSpot`), going round it from side to side.
  *
  * Nothing here changes a life: births, deaths, food and the band's way are the day's step's, so a history run that
  * skips the bodies reaches the same people (people.ts `placeFolk` puts the bodies where their bands are).
  */
-import { BodyThinker, clampToMap, dailySpot, GRAZING, RESTING } from './bodies';
+import { BodyThinker, BUILDING, clampToMap, dailySpot, GRAZING, RESTING } from './bodies';
 import { DASH, Intents, PAUSE, STROLL } from './intents';
-import { CAMP_SPREAD } from './people';
+import { CAMP_SPREAD, hutSpot } from './people';
 import { PEOPLES } from './peoples';
 import { SALT } from './random';
 import { movingAt, positionAt, type SimState } from './state';
@@ -26,11 +28,14 @@ export const WORKING = GRAZING;
 const OUT = [7, 12, 13, 18.5] as const;
 /** The share of its people's reach a forager's spot lies within. */
 const FORAGE = 0.6;
+/** How far out from a hut's walls its builders work (m), and how much of the wall each needs (m). */
+const AT_WALL = 0.7, ROOM = 2;
 
 export class Folk extends BodyThinker {
   private readonly pos = new Float64Array(2);
   private readonly camp = new Float64Array(2);
   private readonly spot = new Float64Array(2);
+  private readonly hut = new Float64Array(3);
 
   constructor(state: SimState) {
     super(state, SALT.folk, 'persons');
@@ -39,6 +44,11 @@ export class Folk extends BodyThinker {
   /** No person lives in a slot past the last in use (the people's day sets it). */
   protected override last(hi: number): number {
     return Math.min(hi, this.state.clock.folkTop[0]!);
+  }
+
+  /** The share of a band of `count` that builds a hut of `shape` on a building day: about one grown one per `ROOM` metres of its walls. */
+  private builders(shape: readonly number[], count: number): number {
+    return (2 * (shape[0]! + shape[2]!)) / ROOM / Math.max(1, 0.6 * count);
   }
 
   protected think(i: number, id: number, tau: number, out: Intents): void {
@@ -56,6 +66,20 @@ export class Folk extends BodyThinker {
     const grown = age >= pe.maturity && age < 0.85 * pe.lifespan;
     const late = 0.5 * this.daily(i, day, 2);
     const trip = hour >= OUT[0] + late && hour < OUT[1] ? 0 : hour >= OUT[2] + late && hour < OUT[3] ? 1 : -1;
+    const site = Bd.site[g]!;
+    if (grown && trip >= 0 && site >= 0 && s.sites.building[site] === day && this.daily(i, day, 7) < this.builders(pe.hutShape, Bd.count[g]!)) {
+      // Building: at the hut going up, a while at a side of it, then at another.
+      hutSpot(s.sites, site, s.sites.huts[site]!, 1, this.hut);
+      const [w, , l] = pe.hutShape, far = Math.hypot(pos[0]! - this.hut[0]!, pos[1]! - this.hut[1]!);
+      if (far > Math.max(w, l) + 4 || F.mode[i] === BUILDING) {
+        // A point by one of its walls: along it at random, out from it a little.
+        const along = this.rnd(i, 5) < l / (w + l), side = this.rnd(i, 6) < 0.5 ? -1 : 1, at = this.rnd(i, 7) - 0.5;
+        const a = along ? side * (w / 2 + AT_WALL) : at * w, b = along ? at * l : side * (l / 2 + AT_WALL);
+        const yaw = this.hut[2]!, c = Math.cos(yaw), n = Math.sin(yaw);
+        out.push(id, STROLL, this.hut[0]! + c * a + n * b, this.hut[1]! - n * a + c * b, tau);
+      } else out.push(id, PAUSE, (10 + 25 * this.rnd(i, 8)) * 60, BUILDING, tau);
+      return;
+    }
     if (grown && trip >= 0) {
       // Out foraging: to the trip's spot, then a few steps about it, working.
       const a = 2 * Math.PI * this.daily(i, day, 3 + 2 * trip), r = FORAGE * pe.reach * Math.sqrt(this.daily(i, day, 4 + 2 * trip));

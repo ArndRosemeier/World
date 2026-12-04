@@ -11,8 +11,8 @@ import { EMPTY, movingAt, positionAt, setLeg, type LegColumns, type Legs, type S
 import { DAY, TICK } from './time';
 
 /** What a body is doing (BODY `mode`): set by the living ticks (the thinkers, the commit) and by `placeWithGroups`. */
-export const UNPLACED = 0, WALKING = 1, RUNNING = 2, GRAZING = 3, RESTING = 4, DEAD = 5;
-export const MODES = ['', 'walking', 'running', 'grazing', 'resting', 'dead'] as const;
+export const UNPLACED = 0, WALKING = 1, RUNNING = 2, GRAZING = 3, RESTING = 4, DEAD = 5, BUILDING = 6;
+export const MODES = ['', 'walking', 'running', 'grazing', 'resting', 'dead', 'building'] as const;
 
 /** Bodies' lives as their thinkers read them: their kind (EMPTY for a free slot), their births and their deaths. */
 export interface Lives { readonly kind: ArrayLike<number>; readonly born: ArrayLike<number>; readonly diesAt: ArrayLike<number> }

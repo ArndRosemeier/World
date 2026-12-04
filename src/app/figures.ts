@@ -17,8 +17,9 @@ import type { CrowdFigures, CrowdMan } from '@actors/three';
 import { createNodeCrowdFigureMaterial, nodeMaterials } from '@actors/three/webgpu';
 import { deriveSeed, Rng } from '@futuremagic/core';
 import { Box3, Color, Quaternion, SRGBColorSpace, Vector3, type WebGPURenderer } from 'three/webgpu';
-import { aliveAt, DAY, FEMALE, movingAt, PEOPLES, positionAt, RUNNING, WALKING, WORKING, YEAR, type SimState } from '../sim';
+import { aliveAt, BUILDING, DAY, FEMALE, hutSpot, movingAt, PEOPLES, positionAt, RUNNING, WALKING, WORKING, YEAR, type SimState } from '../sim';
 import type { Ground } from './camera';
+import { NearEye } from './nearEye';
 
 /** Where the build serves Actors' pack (`npm run packs` fills public/packs). */
 const PACK = `${import.meta.env.BASE_URL}packs/human/manifest.json`;
@@ -31,10 +32,11 @@ export const FIGURES_NEAR = 450;
 export const FIGURES_BUILD = 3 * FIGURES_NEAR;
 /** People within this of the point the eye looks at get a figure (m); one who has one keeps it a little farther. */
 const RANGE = 220, KEEP = 1.15;
-/** Clips every build bakes: walking, jogging, working the ground, and the ways of resting at the camp. */
-const CLIPS = ['walk', 'jog', 'harvest', 'idle', 'talk', 'arms folded'] as const;
-/** At the camp each person rests their own way (one of these, by their look's numbers). */
+/** Clips every build bakes: walking, jogging, working the ground, building, and the ways of resting at the camp. */
+const CLIPS = ['walk', 'jog', 'harvest', 'repair (kneeling)', 'interact', 'idle', 'talk', 'arms folded'] as const;
+/** At the camp each person rests their own way, and at a hut going up builds their own way (one of these each, by their look's numbers). */
 const RESTS = ['idle', 'talk', 'arms folded'] as const;
+const BUILDS = ['repair (kneeling)', 'interact'] as const;
 /** The pack's walk and jog at their own speed for a body 1.75 m tall (m/s; MasterWorld measured them, src/render/hero/clips.ts). */
 const PACE = { walk: 1.4, jog: 3.6 } as const, PACE_HEIGHT = 1.75;
 /** Clip rates: no slower than this (a slow walk), no faster than this (a blur). */
@@ -95,6 +97,7 @@ interface Shown {
   yaw: number;
   own: number;
   rest: string;
+  build: string;
 }
 
 export class FolkFigures {
@@ -104,8 +107,8 @@ export class FolkFigures {
   count = 0;
   private readonly by = new Map<number, Shown>();
   private readonly pos = new Float64Array(2);
-  private readonly near: number[] = [];
-  private dist = new Float64Array(1024);
+  private readonly hut = new Float64Array(3);
+  private readonly near = new NearEye();
   private readonly at = new Vector3();
   private readonly turn = new Quaternion();
   private readonly size = new Vector3();
@@ -169,26 +172,14 @@ export class FolkFigures {
    */
   place(st: SimState, t: number, x: number, z: number, eyeDist: number, ground: Ground): void {
     if (this.shown.length !== st.personSlots) this.shown = new Uint8Array(st.personSlots);
-    const P = st.persons, B = st.folk, top = st.clock.folkTop[0]!;
-    this.near.length = 0;
-    if (eyeDist <= FIGURES_NEAR) {
-      if (this.dist.length < top) this.dist = new Float64Array(top);
-      const dist = this.dist;
-      for (let i = 0; i < top; i++) {
-        if (!aliveAt(P.people, P, i, t)) continue;
-        positionAt(B, i, t, this.pos);
-        const dx = this.pos[0]! - x, dz = this.pos[1]! - z, d = Math.sqrt(dx * dx + dz * dz);
-        if (d > RANGE * (this.by.has(i) ? KEEP : 1)) continue;
-        dist[i] = d;
-        this.near.push(i);
-      }
-      this.near.sort((a, b) => dist[a]! - dist[b]! || a - b);
-    }
+    const P = st.persons, B = st.folk;
+    const near = eyeDist > FIGURES_NEAR ? this.near.clear() : this.near.gather(st.clock.folkTop[0]!, x, z,
+      (i, out) => aliveAt(P.people, P, i, t) && (positionAt(B, i, t, out), true), (i) => RANGE * (this.by.has(i) ? KEEP : 1));
     // Who keeps a figure: the nearest, while their kind has room; the rest give theirs back.
     const room = new Map<string, number>();
     for (const [name, kind] of this.figures.kinds) room.set(name, kind.max);
     const keep = new Set<number>();
-    for (const i of this.near) {
+    for (const i of near) {
       const k = this.kindOf(st, i, t), name = this.peoples[P.people[i]!]!.kinds[k]!, left = room.get(name)!;
       if (left <= 0) continue;
       const had = this.by.get(i);
@@ -225,8 +216,8 @@ export class FolkFigures {
         skin: srgb(rng.weighted(race.skin, share)[0]), hair: srgb(rng.weighted(race.hair, share)[0]),
         tints: dress.dyes.map((d) => rng.pick(d)), show: styles.length ? [rng.pick(styles)] : [],
       });
-      const rest = rng.pick(RESTS);
-      s = { man, kind: k, clip: rest, yaw: rng.float() * 2 * Math.PI, own: 0.96 + 0.08 * rng.float(), rest };
+      const rest = rng.pick(RESTS), build = rng.pick(BUILDS);
+      s = { man, kind: k, clip: rest, yaw: rng.float() * 2 * Math.PI, own: 0.96 + 0.08 * rng.float(), rest, build };
       this.figures.play(man, rest, { time: rng.float() * 4 });
       this.by.set(i, s);
       this.shown[i] = 1;
@@ -235,10 +226,15 @@ export class FolkFigures {
     const x = this.pos[0]!, z = this.pos[1]!, moving = movingAt(B, i, t), mode = B.mode[i]!;
     const dx = B.x1[i]! - B.x0[i]!, dz = B.z1[i]! - B.z0[i]!, legT = B.t1[i]! - B.t0[i]!;
     if (moving && dx * dx + dz * dz > 1e-4) s.yaw = Math.atan2(dx, dz);
+    else if (mode === BUILDING) {
+      // A builder faces the hut going up at their band's site.
+      const site = st.bands.site[P.band[i]!]!;
+      if (site >= 0) { hutSpot(st.sites, site, st.sites.huts[site]!, 1, this.hut); s.yaw = Math.atan2(this.hut[0]! - x, this.hut[1]! - z); }
+    }
     // Their height: their people's, a child's growing with age (as the posts, view.ts), a little their own.
     const age = (t - P.born[i]!) / YEAR, grown = Math.min(1, age / pe.maturity);
     const height = pe.height * (k < 2 ? 1 : 0.45 + 0.55 * grown) * s.own, scale = height / kinds.heights[k]!;
-    const clip = moving ? (mode === RUNNING ? 'jog' : 'walk') : mode === WORKING ? 'harvest' : mode === WALKING ? 'idle' : s.rest;
+    const clip = moving ? (mode === RUNNING ? 'jog' : 'walk') : mode === WORKING ? 'harvest' : mode === BUILDING ? s.build : mode === WALKING ? 'idle' : s.rest;
     const pace = clip === 'walk' ? PACE.walk : clip === 'jog' ? PACE.jog : 0;
     const speed = pace > 0 && legT > 0 ? Math.min(RATE[1], Math.max(RATE[0], Math.sqrt(dx * dx + dz * dz) / legT / (pace * (height / PACE_HEIGHT)))) : 1;
     if (clip !== s.clip) {

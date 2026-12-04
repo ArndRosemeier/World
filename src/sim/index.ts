@@ -11,11 +11,11 @@ export { commit, emptyStats, passTime, PLAN_UNITS, REFLECT_UNITS, type CommitSta
 export * from './plants';
 export * from './species';
 export { activeAt, CHASE, FEED } from './beasts';
-export { DEAD, GRAZING, MODES, RESTING, RUNNING, UNPLACED, WALKING } from './bodies';
+export { BUILDING, DEAD, GRAZING, MODES, RESTING, RUNNING, UNPLACED, WALKING } from './bodies';
 export { aliveAt } from './life';
 export { CAUSES, COARSE, KILLED, emptyFaunaStats, FEMALE, faunaCensus, HUNGER, HUNTED, inDen, MALE, MISHAP, OLD_AGE, P_DEN, P_FEED, P_FOOD, P_HUNT, P_SAFE, P_SCAVENGE, P_SEEK, P_STAY, P_WANDER, PURPOSES, type FaunaCensus, type FaunaStats } from './fauna';
 export * from './peoples';
-export { B_BUILD, B_FEAR, B_FIELDS, B_HOME, B_JOIN, B_MOVE, B_NEW, B_SPLIT, B_STAY, CAMP_SPREAD, D_COLD, D_HUNGER, D_ILL, D_OLD, DEATHS, emptyPeopleStats, peopleCensus, PLANS, siteStandsAt, TRACT_SIDE, type PeopleCensus, type PeopleStats } from './people';
+export { B_BUILD, B_FEAR, B_FIELDS, B_HOME, B_JOIN, B_MOVE, B_NEW, B_SPLIT, B_STAY, CAMP_SPREAD, D_COLD, D_HUNGER, D_ILL, D_OLD, DEATHS, emptyPeopleStats, hutSpot, peopleCensus, PLANS, siteStandsAt, TRACT_SIDE, type PeopleCensus, type PeopleStats } from './people';
 export { WORKING } from './folk';
 export { PlaceIndex } from './places';
 export { Thinker, SEARCH_RADIUS, LAYERS, LAYER_BUDGET_US, LAYER_STATS, L_CHOICE, L_PLAN, L_REFLECT, L_REFLEX, L_SOCIAL, FLEE_SECONDS, type ThinkOptions } from './think';
