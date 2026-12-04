@@ -72,9 +72,10 @@ behind the clock slows instead of minds getting dumber. Caps: ~150 relations, a 
 - Done: MasterWorld's natural land moved into `@futuremagic/land` in AssetGenerator (#225, with drawn coastlines and
   `peninsula`); MasterWorld builds on it, its land unchanged (`test/landGolden.test.ts`, 9,800 points; MasterWorld #605,
   #606).
-- Done: the peninsula in World (`src/land`): 24 km, about 225 km² of land, a spine of hills and mountains up to
-  600–1,300 m, rivers and lakes, islands offshore, and a 1.8 km neck to the mainland with a saddle of 460–1,280 m
-  (seeds 1–5). The simulation lives south of the neck; the mainland beyond is drawn, not lived in.
+- Done: the peninsula in World (`src/land`): 24 km, about 180–220 km² of land shaped after Banks Peninsula (Arnd,
+  2026-12-04; ledger row 16): a fractal coast with islets, drowned valleys and two long harbours, hills and mountains up
+  to 0.9–1.8 km, rivers and lakes, a few islands far out, and an isthmus narrowing to 1.8 km at a saddle of
+  600–1,600 m (seeds 1–5). The simulation lives south of the saddle; the mainland beyond is drawn, not lived in.
 - Done: places on dry land, springs by rivers and lakes, bands on land (`genesis`).
 - Done: the ground in the view, from the whole 55 km down to 8 m cells, built by land workers in the background;
   the sea drawn by depth; the eye zooms to 60 km and stands on the ground.

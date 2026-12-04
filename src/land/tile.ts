@@ -107,7 +107,7 @@ export function buildTile(w: WorldLand, level: number, i: number, j: number): Ti
       positions[v * 3] = x; positions[v * 3 + 1] = Math.max(y, 0); positions[v * 3 + 2] = z;
       if (y < 0) { normals[v * 3] = 0; normals[v * 3 + 1] = 1; normals[v * 3 + 2] = 0; }
       else { normals[v * 3] = -dx * n; normals[v * 3 + 1] = n; normals[v * 3 + 2] = -dz * n; }
-      paint(w, x, z, y, Math.hypot(dx, dz), widen, hydro, col);
+      paint(w, x, z, y, Math.hypot(dx, dz), step, widen, hydro, col);
       colors[v * 3] = col[0]!; colors[v * 3 + 1] = col[1]!; colors[v * 3 + 2] = col[2]!;
     }
   }
@@ -156,7 +156,7 @@ export function tileIndex(): Uint32Array {
 }
 
 /** The ground's colour at (x, z): the sea floor by depth, sand on the beach, the biome, rock where steep, snow high up, water in rivers and lakes. */
-function paint(w: WorldLand, x: number, z: number, y: number, slope: number, widen: number, hydro: WorldLand['land']['hydro'], out: number[]): void {
+function paint(w: WorldLand, x: number, z: number, y: number, slope: number, step: number, widen: number, hydro: WorldLand['land']['hydro'], out: number[]): void {
   if (y < 0) {
     out[0] = SHALLOWS[0]; out[1] = SHALLOWS[1]; out[2] = SHALLOWS[2];
     mixTo(out, OFFSHORE, smoothstep(0, 25, -y));
@@ -173,5 +173,7 @@ function paint(w: WorldLand, x: number, z: number, y: number, slope: number, wid
   // Rivers and lakes are traced only for the lived land (far out the land's big shape has none).
   if (Math.max(Math.abs(x), Math.abs(z)) > FAR) return;
   const q = hydro.query(x, z);
-  if ((q.river && q.dist < q.half + widen) || (!Number.isNaN(q.lake) && y < q.lake)) mixTo(out, WATER, 0.9);
+  if (!Number.isNaN(q.lake) && y < q.lake) mixTo(out, WATER, 0.9);
+  // A river narrower than the grid's cells is only a tint (else it shows as a row of dashes, a vertex wide each).
+  else if (q.river && q.dist < q.half + widen) mixTo(out, WATER, 0.9 * Math.min(1, (2 * (q.half + widen)) / step));
 }
