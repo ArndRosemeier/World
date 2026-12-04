@@ -176,6 +176,8 @@ export const FIELD = {
   /** The share of the hectare under crops, 0..1 (people.ts tills it; it goes back to the wild when nobody tends it), and the site whose field it is (NONE). */
   tilled: 'f32',
   farm: 'i32',
+  /** The share of the hectare the camps' clearings take, 0..1 (camp.ts `clearedShares`, as of the last plant step): no trees grow there. */
+  cleared: 'f32',
   /** 1: dry land in the map, where the fields live. */
   land: 'u8',
 } as const;
@@ -339,6 +341,8 @@ export const SITE = {
   huts: 'u16',
   work: 'f32',
   building: 'f64',
+  /** Trees felled round it for timber and fire: its clearing (camp.ts `clearingRadius`), which grows back once it is left. */
+  felled: 'f32',
   /** Hectares tilled for it (FIELD `farm`). */
   fields: 'u16',
   /** Bands and people camped there today. */

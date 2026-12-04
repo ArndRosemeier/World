@@ -28,10 +28,12 @@ export const STROLL = 8;
 export const DASH = 9;
 /** An animal stays where it is for `a` game seconds, doing `b` (fauna.ts body modes: grazing, resting, dead). */
 export const PAUSE = 10;
+/** A person walks to (a, b) carrying a load, more slowly (timber to the hut going up: folk.ts). */
+export const HAUL = 11;
 /** Kinds are below this: the commit's order key is the shuffled id times it, plus the kind. */
 export const KINDS = 16;
 
-export const INTENT_NAMES = ['', 'go', 'roam', 'begin', 'finish', 'wait', 'tell', 'deliberate', 'stroll', 'dash', 'pause'] as const;
+export const INTENT_NAMES = ['', 'go', 'roam', 'begin', 'finish', 'wait', 'tell', 'deliberate', 'stroll', 'dash', 'pause', 'haul'] as const;
 /** Packing of a TELL's (place, need) into one number. */
 export const NEEDS_SLOT = 8;
 /** Intents one agent may append in one tick: its choice, one word to another agent, and a request to deliberate. */

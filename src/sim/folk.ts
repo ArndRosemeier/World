@@ -13,12 +13,15 @@
  * Nothing here changes a life: births, deaths, food and the band's way are the day's step's, so a history run that
  * skips the bodies reaches the same people (people.ts `placeFolk` puts the bodies where their bands are).
  */
-import { BodyThinker, BUILDING, clampToMap, dailySpot, GRAZING, RESTING } from './bodies';
-import { DASH, Intents, PAUSE, STROLL } from './intents';
-import { CAMP_SPREAD, hutSpot } from './people';
+import { BodyThinker, BUILDING, CARRYING, clampToMap, dailySpot, FELLING, GRAZING, RESTING } from './bodies';
+import { DASH, HAUL, Intents, PAUSE, STROLL } from './intents';
+import { clearingRadius, hutSpot } from './camp';
+import { CAMP_SPREAD, FELL } from './people';
 import { PEOPLES } from './peoples';
 import { SALT } from './random';
-import { movingAt, positionAt, type SimState } from './state';
+import { cellAtPoint } from './life';
+import { BROADLEAF, PINE } from './plants';
+import { GUILDS, movingAt, positionAt, type SimState } from './state';
 import { DAY, HOUR, YEAR } from './time';
 
 /** A body at work (foraging, gathering, tending): the animals' grazing mode (fauna.ts `GRAZING`), named for people. */
@@ -30,6 +33,10 @@ const OUT = [7, 12, 13, 18.5] as const;
 const FORAGE = 0.6;
 /** How far out from a hut's walls its builders work (m), and how much of the wall each needs (m). */
 const AT_WALL = 0.7, ROOM = 2;
+/** How far into the woods beyond its clearing's edge a feller works (m), and the share of its stints that end with a log hauled to the hut. */
+const IN_WOODS = 2, HAUL_SHARE = 0.4;
+/** Ways out from the camp a feller weighs each day for the most wooded. */
+const WAYS = 3;
 
 export class Folk extends BodyThinker {
   private readonly pos = new Float64Array(2);
@@ -51,6 +58,33 @@ export class Folk extends BodyThinker {
     return (2 * (shape[0]! + shape[2]!)) / ROOM / Math.max(1, 0.6 * count);
   }
 
+  /**
+   * Felling the timber for the hut going up (`hut`, its spot): at the edge of the site's clearing (camp.ts), a spot
+   * of its own for the day, chopping a while; now and then hauling a log to the pile beside the hut, and laying it down.
+   */
+  private fell(i: number, id: number, tau: number, site: number, day: number, out: Intents): void {
+    const S = this.state.sites, mode = this.state.folk.mode[i]!, pos = this.pos, hut = this.hut;
+    if (mode === CARRYING) { out.push(id, PAUSE, 90, BUILDING, tau); return; }
+    if (mode === FELLING && this.rnd(i, 9) < HAUL_SHARE) {
+      // To the pile: out from the hut's side (its width's axis, u), along it at random.
+      const [w, , l] = PEOPLES[S.people[site]!]!.hutShape, a = w / 2 + 2.5, b = (this.rnd(i, 10) - 0.5) * 0.6 * l;
+      const c = Math.cos(hut[2]!), n = Math.sin(hut[2]!);
+      out.push(id, HAUL, hut[0]! + c * a + n * b, hut[1]! - n * a + c * b, tau);
+      return;
+    }
+    // Where the woods are: the most wooded of a few ways out (the day's), a little beyond the edge.
+    const r = clearingRadius(S, site) + IN_WOODS, st = this.state, cs = st.fieldSide, cell = st.size / cs;
+    let a = 0, most = -1;
+    for (let k = 0; k < WAYS; k++) {
+      const b = 2 * Math.PI * this.daily(i, day, 9 + k), q = cellAtPoint(st.size, cell, cs, S.x[site]! + (r + 30) * Math.cos(b), S.z[site]! + (r + 30) * Math.sin(b));
+      const trees = st.field.cover[q * GUILDS + BROADLEAF]! + st.field.cover[q * GUILDS + PINE]!;
+      if (trees > most) { most = trees; a = b; }
+    }
+    const fx = clampToMap(this.state, S.x[site]! + r * Math.cos(a)), fz = clampToMap(this.state, S.z[site]! + r * Math.sin(a));
+    if (Math.hypot(pos[0]! - fx, pos[1]! - fz) > 3) out.push(id, STROLL, fx, fz, tau);
+    else out.push(id, PAUSE, (15 + 25 * this.rnd(i, 11)) * 60, FELLING, tau);
+  }
+
   protected think(i: number, id: number, tau: number, out: Intents): void {
     const s = this.state, P = s.persons, F = s.folk, Bd = s.bands;
     const pe = PEOPLES[P.people[i]!]!, g = P.band[i]!, pos = this.pos, camp = this.camp, spot = this.spot;
@@ -68,8 +102,9 @@ export class Folk extends BodyThinker {
     const trip = hour >= OUT[0] + late && hour < OUT[1] ? 0 : hour >= OUT[2] + late && hour < OUT[3] ? 1 : -1;
     const site = Bd.site[g]!;
     if (grown && trip >= 0 && site >= 0 && s.sites.building[site] === day && this.daily(i, day, 7) < this.builders(pe.hutShape, Bd.count[g]!)) {
-      // Building: at the hut going up, a while at a side of it, then at another.
       hutSpot(s.sites, site, s.sites.huts[site]!, 1, this.hut);
+      if (pe.timber > 0 && s.sites.work[site]! < FELL * pe.hutWork) { this.fell(i, id, tau, site, day, out); return; }
+      // Building: at the hut going up, a while at a side of it, then at another.
       const [w, , l] = pe.hutShape, far = Math.hypot(pos[0]! - this.hut[0]!, pos[1]! - this.hut[1]!);
       if (far > Math.max(w, l) + 4 || F.mode[i] === BUILDING) {
         // A point by one of its walls: along it at random, out from it a little.

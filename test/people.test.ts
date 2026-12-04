@@ -121,6 +121,11 @@ test("a year adds up: the living are the first day's with the born, less the dea
   SPECIES.forEach((_, s) => { killed += stats.fauna.died[s * CAUSES.length + KILLED]!; });
   assert.equal(killed, sum(P.kills), 'every animal killed by people is a kill of theirs');
   assert.ok(sum(P.births) > 0 && P.gathered > 0 && P.huts > 0 && sum(P.kills) > 0, `a year of ${sum(P.births)} births, ${P.huts} huts, ${sum(P.kills)} kills`);
+  // Their timber and firewood are felled round their camps, and the clearings take their share of the woods' ground.
+  assert.ok(P.felled > 0, 'trees are felled');
+  let cleared = 0;
+  for (let k = 0; k < state.field.cleared.length; k++) cleared += state.field.cleared[k]!;
+  assert.ok(cleared > 0, 'the camps have clearings');
   assert.ok(sum(last) < 0.5 * state.personSlots, `${sum(last)} people in ${state.personSlots} slots`);
   assert.equal(PEOPLE_COUNT, PEOPLES.length);
 });
