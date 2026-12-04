@@ -70,15 +70,18 @@ export interface WoodsGround {
   soil(x: number, z: number): number;
 }
 
-/** The noise fields of a seed: the canopy's stands, groves and clumps, and one per broadleaf species for its stands. */
+/** The noise fields of a seed: the canopy's stands, groves and clumps, one per broadleaf species for its stands, and the fields'. */
 export class WoodsNoise {
   readonly seed: number;
   readonly cover: Noise;
   readonly species: readonly Noise[];
+  /** Where in a cell its fields lie. */
+  readonly fields: Noise;
 
   constructor(seed: number) {
     this.seed = deriveSeed(seed, 'woods');
     this.cover = new Noise(deriveSeed(seed, 'woods', 'cover'));
+    this.fields = new Noise(deriveSeed(seed, 'woods', 'fields'));
     this.species = BROAD.map((_, k) => new Noise(deriveSeed(seed, 'woods', 'species', k)));
   }
 }
@@ -113,7 +116,11 @@ export function placeWoods(noise: WoodsNoise, fields: WoodsFields, site: WoodsSi
     // Where it stands (the records hold 32-bit floats): read there, so a plant at a field's edge keeps to its side.
     const x = Math.fround((gi + hash2f(seed + 1, gi, gj)) * spacing), z = Math.fround((gj + hash2f(seed + 2, gi, gj)) * spacing);
     fieldsAt(fields, site, x, z, at);
-    const open = 1 - at[3]!, canopy = Math.min(1, at[0]! + at[1]!) * open;
+    // A cell's covers are its means, its fields (tilled, no wild there) included: the fields lie in blobs over the
+    // tilled share, and the wild beyond them is as thick as the means over the wild share.
+    const tilled = at[3]!;
+    if (tilled > 0 && clamp(0.5 + 0.8 * noise.fields.n2(x / 45, z / 45), 0.001, 0.999) <= tilled) continue;
+    const wild = Math.max(0.05, 1 - tilled), canopy = Math.min(1, (at[0]! + at[1]!) / wild), heath = Math.min(1, at[2]! / wild);
     // The canopy wanders where the woods are open or thinning (stands of two dozen trees across, groves, clumps);
     // closed woods stay closed and open land open.
     const between = 2 * Math.sqrt(clamp(canopy * (1 - canopy), 0, 0.25)), c = noise.cover;
@@ -123,7 +130,7 @@ export function placeWoods(noise: WoodsNoise, fields: WoodsFields, site: WoodsSi
     const pine = at[0]! + at[1]! > 0 ? at[1]! / (at[0]! + at[1]!) : 0, r2 = (1 - pine) * CROWN.broad ** 2 + pine * CROWN.pine ** 2;
     const trees = -Math.log(1 - 0.98 * local) / (Math.PI * r2);
     const pTree = near ? Math.min(MAX_NEAR, trees * area) : Math.min(MAX_FAR, trees * area * thin * 0.6);
-    const shrubs = near ? (SHRUBS.heath * at[2]! + SHRUBS.edge * 4 * local * (1 - local) + SHRUBS.under * local) * open * area : 0;
+    const shrubs = near ? (SHRUBS.heath * heath + SHRUBS.edge * 4 * local * (1 - local) + SHRUBS.under * local) * area : 0;
     if (roll >= Math.min(MAX_NEAR, pTree + shrubs)) continue;
     if (ground.soil(x, z) < MIN_SOIL) continue;
     let kind: number;
