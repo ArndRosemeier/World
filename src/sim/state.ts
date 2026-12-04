@@ -335,9 +335,10 @@ export const SITE = {
   /** When it was made, and the last day a band camped there. */
   founded: 'f64',
   lastUsed: 'f64',
-  /** Huts standing, and the days of work done on the next. */
+  /** Huts standing, the days of work done on the next, and the last day its people worked on it. */
   huts: 'u16',
   work: 'f32',
+  building: 'f64',
   /** Hectares tilled for it (FIELD `farm`). */
   fields: 'u16',
   /** Bands and people camped there today. */

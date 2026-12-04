@@ -14,6 +14,7 @@ import { GAME_SECONDS_PER_REAL_SECOND, HOUR, TICK, yearText } from '../sim/time'
 import { EagleCamera } from './camera';
 import { FieldTint } from './fields';
 import { FIGURES_BUILD, FolkFigures } from './figures';
+import { HutModels } from './huts';
 import { mapPage } from './map';
 import { KINDS, standInAttribute } from './materials';
 import { $, clockText, hasOption, needIsolation, option, runText, showError, speedButtons, startTime } from './page';
@@ -65,6 +66,8 @@ async function main(): Promise<void> {
   const view = new WorldView(world.state, world.link, (x, z) => ground.drawnHeight(x, z));
   if (!world.map) throw new Error('the simulation sent no ground for the fields');
   const fields = new FieldTint(world.state, world.link, world.map.site);
+  const huts = new HutModels(seed, stage, (e) => showError('The huts could not be built', e));
+  view.hutModels = huts;
   const resize = (): void => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     renderer.setSize(w, h, false);
@@ -75,7 +78,7 @@ async function main(): Promise<void> {
   await stage.warmUp();
   // Added once their shaders are built; the builds take turns under the Stage's cap, which frees a turn each frame,
   // so the loop below must already be running (awaiting the adds here would wait forever).
-  Promise.all([ground.group, ground.sea, ...view.meshes()].map((m) => stage.add(m))).catch((e) => showError('The view could not be built', e));
+  Promise.all([ground.group, ground.sea, huts.group, ...view.meshes()].map((m) => stage.add(m))).catch((e) => showError('The view could not be built', e));
 
   // Time: the display clock runs at the chosen speed but never ahead of the simulation (when the simulation falls
   // behind, the clock slows rather than the world).

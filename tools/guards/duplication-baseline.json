@@ -8,10 +8,6 @@
     "reason": "2D and 3D variants of the same noise in one file of the shared package (@futuremagic/core); merging them would cost the hot path a dimension branch. Not World's code."
   },
   {
-    "key": "same name: world/host/node.ts#post + world/host/web.ts#post",
-    "reason": "The two platform adapters of the one ThreadHandle interface (sim/pool.ts): Node's worker_threads Worker and the browser's Worker have different event APIs, so each host wraps its own."
-  },
-  {
     "key": "idiom: [.hypot .x .z Math] in land/land.ts + land/landforms.ts + land/volcano.ts",
     "reason": "Distance from a point to a spot (x, z) inside the shared land package (@futuremagic/land, moved from MasterWorld, baselined there too). Not World's code."
   },
@@ -30,6 +26,22 @@
   {
     "key": "idiom: [.x1 .z1] in world/app/map.ts + world/sim/fauna.ts + world/sim/people.ts",
     "reason": "Reading where a leg ends (state.ts leg columns `x1`, `z1`: where a group or band is at the end of its day's walk): two column reads, no logic between them. The seam for a place at a time is `positionAt`."
+  },
+  {
+    "key": "same name: land/landforms.ts#place + world/app/huts.ts#place",
+    "reason": "Unrelated jobs under one verb: the land package places landforms on the map; HutModels.place puts the huts near the eye as models. Nothing to share."
+  },
+  {
+    "key": "same name: world/app/figures.ts#place + world/app/huts.ts#place",
+    "reason": "Both pick what is near the eye through the one seam for it (app/nearEye.ts NearEye.gather); what each then places differs: pooled crowd figures per kind while a kind has room (figures.ts), per-site meshes built one a frame and swapped in when ready (huts.ts)."
+  },
+  {
+    "key": "same name: world/app/terrain.ts#update + world/app/view.ts#update",
+    "reason": "Different jobs under the frame's verb: the terrain picks and asks for ground tiles for the eye; the view moves the markers to the state at the display time."
+  },
+  {
+    "key": "same name: world/host/node.ts#post + world/host/web.ts#post",
+    "reason": "The two platform adapters of the one ThreadHandle interface (sim/pool.ts): Node's worker_threads Worker and the browser's Worker have different event APIs, so each host wraps its own."
   },
   {
     "key": "same name: world/sim/beasts.ts#think + world/sim/folk.ts#think",

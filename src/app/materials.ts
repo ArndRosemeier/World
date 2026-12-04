@@ -1,12 +1,12 @@
 /**
  * The view's material registry: every material it draws with is a kind here, so the Stage's warm-up knows every
  * shader before the first frame (@futuremagic/stage). The ground (its colours baked per vertex by the land workers,
- * the living fields laid over them), the open sea beyond it, and markers for agents and places.
+ * the living fields laid over them), the open sea beyond it, markers for agents and places, and the huts' models.
  */
 import { Kinds } from '@futuremagic/stage';
 import { woodsFromAfar } from '@futuremagic/vegetation/node';
 import { attribute, cameraViewMatrix, float, mix, normalize, normalWorld, positionWorld, texture, vec4, vertexColor } from 'three/tsl';
-import { BufferGeometry, Color, DataTexture, Float32BufferAttribute, LinearFilter, MeshStandardNodeMaterial, RGBAFormat, SRGBColorSpace, UnsignedByteType } from 'three/webgpu';
+import { BufferGeometry, Color, DataTexture, DoubleSide, Float32BufferAttribute, LinearFilter, MeshStandardNodeMaterial, RGBAFormat, SRGBColorSpace, UnsignedByteType } from 'three/webgpu';
 import { DEEP_SEA, FIELD_CELL, MAP_SIZE } from '../land';
 
 const NO_SHADOW = { cast: false, receive: false } as const;
@@ -61,3 +61,9 @@ export const SEA = KINDS.define('sea', ['position', 'normal'], () => new MeshSta
 
 /** Markers (agents, places): plain lit shapes coloured per instance. */
 export const MARKER = KINDS.define('marker', ['position', 'normal'], () => new MeshStandardNodeMaterial({ roughness: 0.7, metalness: 0 }), NO_SHADOW);
+
+/**
+ * The huts' models near the eye (huts.ts): lit, coloured per vertex (each building material's colour times its tint),
+ * both sides drawn (a hut going up is seen into over its walls).
+ */
+export const HUT_MODEL = KINDS.define('hut', ['position', 'normal', 'color'], () => new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: DoubleSide }), NO_SHADOW);

@@ -422,7 +422,7 @@ function newBand(state: SimState, k: Kin, people: number, faction: number, s: nu
 function newSite(state: SimState, k: Kin, people: number, faction: number, x: number, z: number, t: number, stats: PeopleStats | null): number {
   const S = k.m.sites, s = takeSlot(S.people, k.siteBands, k.siteAt, state.siteSlots, 'site');
   S.people[s] = people; S.faction[s] = faction; S.village[s] = 0; S.x[s] = x; S.z[s] = z; S.founded[s] = t; S.lastUsed[s] = t;
-  S.huts[s] = 0; S.work[s] = 0; S.fields[s] = 0; S.bands[s] = 0; S.dwellers[s] = 0; S.occupied[s] = 0; S.villageSince[s] = -Infinity;
+  S.huts[s] = 0; S.work[s] = 0; S.building[s] = -1; S.fields[s] = 0; S.bands[s] = 0; S.dwellers[s] = 0; S.occupied[s] = 0; S.villageSince[s] = -Infinity;
   k.siteBands[s] = 0; k.siteDwellers[s] = 0;
   if (stats) stats.sites++;
   return s;
@@ -781,6 +781,7 @@ function planCamp(state: SimState, k: Kin, g: number, day: number, t0: number, f
     const stayed = (t0 - Bd.since[g]!) / DAY;
     if (roofed < 1 && ((stayed >= 10 && Bd.whyFood[g]! >= 1) || (stayed >= 5 && winter > 0.5))) {
       S.work[s0] = S.work[s0]! + BUILD * k.hands[g]!;
+      S.building[s0] = day;
       if (Bd.purpose[g] === B_STAY) Bd.purpose[g] = B_BUILD;
       while (S.work[s0]! >= pe.hutWork) { S.work[s0] = S.work[s0]! - pe.hutWork; S.huts[s0]!++; stats.huts++; }
     }
@@ -1010,6 +1011,18 @@ export function peopleCensus(state: Pick<SimState, 'persons' | 'bands' | 'sites'
     if (s !== NONE && S.people[s] !== EMPTY) c.fields[S.people[s]!]! += state.field.tilled[q]!;
   }
   return c;
+}
+
+/**
+ * Where hut `q` of site `s` stands (the next one to build is hut `huts`): a sunflower's spiral round the site's
+ * middle, each hut a golden angle on from the last and farther out as there are more, spaced for its people's hut;
+ * its door faces the middle. `spread` (1 in the world) moves them apart when the view enlarges them, seen from high
+ * up. Into `out`: x, z, and the hut's turn (from +Z, its length, towards +X).
+ */
+export function hutSpot(S: SimState['sites'], s: number, q: number, spread: number, out: Float64Array): void {
+  const [w, , l] = PEOPLES[S.people[s]!]!.hutShape, size = Math.max(w, l), a = q * 2.399963;
+  const r = (0.5 * size + 3.5 + (0.75 * size + 3.5) * Math.sqrt(q)) * spread;
+  out[0] = S.x[s]! + r * Math.cos(a); out[1] = S.z[s]! + r * Math.sin(a); out[2] = Math.PI / 2 - a;
 }
 
 /** Whether site `s` stands at `t` (made by then, not let go). */
