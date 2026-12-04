@@ -48,17 +48,17 @@ people, counted each summer, hold (ledger rows 20, 24 and 29; `--no-people` runs
 | the animals do not drift | such a kind's mean over the last quarter within half and twice its mean over the first half | 65–141 % |
 | room | the living under 90 % of the animal slots | at most 58 % |
 
-M4's rows, "villages form from needs alone, on many seeds" (ledger row 29):
+M4's rows, "villages form from needs alone, on many seeds" (ledger rows 29 and 32):
 
 | What | Bound | Seeds 1–4, 2026-12-04 |
 | --- | --- | --- |
-| every people lives on | each of the five alive every summer | ok (the fewest: 19 dwarves, on seed 2) |
-| villages form from needs alone | none at the start; the first by year 15; at least 3 on average over the last 10 summers | the first in year 2 on every seed; 10.7–13.9 |
-| the peoples hold | all of them within half and three times their number at the start, every summer | 593–635 at the start, 84–191 %, 890–1,130 at the end |
-| room | the living under half of the person slots | at most 3 % |
+| every people lives on | each of the five at least 40 % of its own number at the start, every summer | the weakest 47 % (dwarves, seed 1: 85, at least 40, 72 at the end) |
+| villages form from needs alone | none at the start; the first by year 15; at least 3 on average over the last 10 summers | the first in year 2 on every seed; 12.2–13.3 |
+| the peoples hold | all of them within half and three times their number at the start, every summer | 593–635 at the start, 84–244 %, 1,231–1,479 at the end |
+| room | the living under half of the person slots | at most 5 % |
 
-With the people the animals' rows hold too (seeds 1–4: every kind alive in at least 98 % of the summers, the widest
-swing 55–153 % of a mean).
+With the people the animals' rows hold too (seeds 1–4: every kind alive in at least 95 % of the summers, the widest
+swing 57–123 % of a mean).
 
 ## What the tests prove
 
