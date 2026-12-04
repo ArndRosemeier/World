@@ -160,8 +160,9 @@ behind the clock slows instead of minds getting dumber. Caps: ~150 relations, a 
   stores under its roofs, tills fields in spring (its people's way: elves never) and comes back to them; a site lived
   in most of the year (85 %) by 30 or more, with 5 huts or more, is a village. Nothing places a village.
 - Done: M4's gate, "villages form from needs alone, on many seeds": the observatory runs 50 years of fields, animals
-  and people on seeds 1–4 and checks them (docs/CHECKS.md): every people lives on, no village at the start, the first
-  by year 15, at least 3 on average over the last ten summers, the peoples within half and three times their start.
+  and people on seeds 1–4 and checks them (docs/CHECKS.md): every people lives on (each at least 40 % of its own start,
+  ledger row 32), no village at the start, the first by year 15, at least 3 on average over the last ten summers, the
+  peoples within half and three times their start.
 - Done: the people in the living world (`src/sim/folk.ts`): each body walks with its band, goes out to forage twice a
   day if grown, comes back at midday and evening, sleeps at the camp; never changes a life. The 2D map draws camps,
   villages, fields under crops and every person (a click says who they are and why their band is where it is); the 3D

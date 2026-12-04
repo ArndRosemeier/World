@@ -56,8 +56,11 @@ const LABOUR = 2_500;
 const MAX_TAKE = 0.35;
 /** Rations a head a band carries when it moves, and keeps under its own roofs. */
 const CARRY = 12, STORE = 180;
-/** The share of a store that spoils in a day: out in the open, and under a roof (dried, in pits and lofts). */
-const SPOIL = 1 / 40, SPOIL_ROOFED = 1 / 300;
+/**
+ * The share of a store that spoils in a day: out in the open, and under a roof (dried, in pits and lofts). Under a roof
+ * about a sixth is lost in a year, inside the 5–20% that traditional granaries lose to pests and rot (FAO; ledger row 32).
+ */
+const SPOIL = 1 / 40, SPOIL_ROOFED = 1 / 2000;
 /** In a plan, a place's standing food counts as food over this many days. */
 const HORIZON = 30;
 /** Deaths a year of hunger at condition 0 (none above `WELL_FED`). */

@@ -285,19 +285,20 @@ function judgeAnimals(r: SeedRun): [string, string, boolean][] {
 
 /**
  * M4's gate, "villages form from needs alone, on many seeds" (docs/DESIGN.md), made measurable (docs/CHECKS.md):
- *  - every people lives on: alive in every summer;
+ *  - every people lives on: each of them never below `EACH_FLOOR` of its own number at the start, in any summer (the
+ *    total alone hid the dwarves thinning to a quarter while the humans grew, ledger row 32);
  *  - villages form: none at the start (the peoples begin as bands of foragers), at least `VILLAGES` on average over the
  *    last ten summers, and some by year `VILLAGES_BY`;
  *  - the peoples hold: all of them together within half and three times their number at the start, every summer;
  *  - room: the living never fill half of the person slots.
  */
-const VILLAGES = 3, VILLAGES_BY = 15, FOLK_BOUND = [0.5, 3] as const, FOLK_ROOM = 0.5;
+const EACH_FLOOR = 0.4, VILLAGES = 3, VILLAGES_BY = 15, FOLK_BOUND = [0.5, 3] as const, FOLK_ROOM = 0.5;
 
 function judgePeople(r: SeedRun): [string, string, boolean][] {
   const rows: [string, string, boolean][] = [], total = (a: number[]): number => a.reduce((x, v) => x + v, 0);
-  const lowest = PEOPLES.map((_, p) => Math.min(...r.folk.map((f) => f.alive[p]!)));
-  const weakest = lowest.indexOf(Math.min(...lowest));
-  rows.push(['every people lives on', `all ${PEOPLES.length} peoples alive every summer (the fewest: ${lowest[weakest]} ${PEOPLES[weakest]!.plural})`, lowest[weakest]! > 0]);
+  const floor = PEOPLES.map((_, p) => Math.min(...r.folk.map((f) => f.alive[p]!)) / Math.max(1, r.folk[0]!.alive[p]!));
+  const weakest = floor.indexOf(Math.min(...floor)), w = r.folk.map((f) => f.alive[weakest]!);
+  rows.push(['every people lives on', `the weakest, the ${PEOPLES[weakest]!.plural}: ${w[0]} at the start, at least ${Math.min(...w)} (${(floor[weakest]! * 100).toFixed(0)} %), ${w[w.length - 1]} at the end`, floor[weakest]! >= EACH_FLOOR && Math.min(...w) > 0]);
   const villages = r.folk.map((f) => total(f.villages)), late = villages.slice(-10), lateMean = total(late) / late.length;
   const first = villages.findIndex((v) => v > 0);
   rows.push(['villages form from needs alone', `${villages[0]} at the start, the first in year ${first < 0 ? '—' : first}, ${lateMean.toFixed(1)} on average over the last ${late.length} summers`, villages[0] === 0 && first >= 0 && first <= VILLAGES_BY && lateMean >= VILLAGES]);
