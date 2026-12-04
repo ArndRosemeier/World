@@ -22,17 +22,19 @@ a pixel read back), so the screen's refresh caps neither. `npm run dev`, then `n
 prints the numbers; `BENCH_GPU=1` on a machine with a graphics card). Built as a static page it also runs as a
 claude.ai artifact ("World shader bench"), for a look on any computer.
 
-Measured in the cloud (SwiftShader, 2026-12-04), 20 looks, 244 objects the classic way:
+Measured on Arnd's PC (2026-12-04: WebGPU, NVIDIA Blackwell, 2802×1932; frames timed until the GPU finished them),
+20 looks, 244 objects the usual way:
 
-| | classic | surface |
+| | one material per look | surface |
 | --- | --- | --- |
-| shaders built | 41 (21 material, 20 shadow) | 3 (2 material, 1 shadow) |
-| draw calls | 489 | 27 |
-| warm-up | 1.9 s | 1.1 s |
-| frame (software GPU) | 1.16 s | 1.74 s |
+| shaders built | 41 (21 material, 20 shadow) | 2 (1 material, 1 shadow) |
+| draw calls | 489 | 83 |
+| warm-up | 1.44 s | 1.13 s |
+| frame | 5.9 ms | 3.1 ms |
 
-The software GPU runs every branch of the pattern loop for every pixel, so its frame time says little about a real
-GPU's; that needs a measurement on a graphics card.
+On a real GPU the one big shader costs nothing visible: the frame is half as long, mostly from far fewer draws. The
+cloud's software GPU (SwiftShader) runs every branch of the pattern loop for every pixel and makes the surface look
+1.5× slower there (1.7 s against 1.1 s a frame); its frame times say nothing about a graphics card.
 
 ## Traps
 
