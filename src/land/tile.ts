@@ -77,6 +77,11 @@ const SHALLOWS = linear(0x5fa3a6), OFFSHORE = linear(0x2b6283);
 export const DEEP_SEA = linear(0x1c405c);
 /** How a biome's edge frays (the same for every seed: it only shifts where its colour is read). */
 const FRAY = new Noise(0x5eed);
+/** Mesa country: the plateaus' dry tops, and their walls in bands of sandstone by height (red, cream, dark red, pale). */
+const MESA_TOP = linear(0xa59466);
+const STRATA = [0xb4673f, 0xcf9d6c, 0x8f4b31, 0xd9bb8c].map(linear);
+/** How high a band of the walls' rock is, metres. */
+const STRATUM = 24;
 /** Snow lies from here up (fading in over 150 m), metres. */
 const SNOW_LINE = 1_250;
 
@@ -103,11 +108,15 @@ export function buildTile(w: WorldLand, level: number, i: number, j: number): Ti
       min = Math.min(min, y); max = Math.max(max, y);
       const dx = (h[(r + 1) * B + c + 2]! - h[(r + 1) * B + c]!) / (2 * step), dz = (h[(r + 2) * B + c + 1]! - h[r * B + c + 1]!) / (2 * step);
       const n = 1 / Math.hypot(dx, 1, dz);
-      // The sea is drawn as its surface: flat at 0, coloured by the depth below it.
+      // The sea is drawn as its surface: flat at 0, coloured by the depth below it. At the foot of a sea cliff (high
+      // ground beside it) it is the cliff's foot instead: the face between them is rock down to the water, lit as a
+      // slope (else it showed the sea's colour and light, as streaks hanging from the cliff).
+      const foot = y < 0 ? cliffFoot(h, B, r + 1, c + 1) : 0;
       positions[v * 3] = x; positions[v * 3 + 1] = Math.max(y, 0); positions[v * 3 + 2] = z;
-      if (y < 0) { normals[v * 3] = 0; normals[v * 3 + 1] = 1; normals[v * 3 + 2] = 0; }
+      if (y < 0 && foot === 0) { normals[v * 3] = 0; normals[v * 3 + 1] = 1; normals[v * 3 + 2] = 0; }
       else { normals[v * 3] = -dx * n; normals[v * 3 + 1] = n; normals[v * 3 + 2] = -dz * n; }
       paint(w, x, z, y, Math.hypot(dx, dz), step, widen, hydro, col);
+      if (foot > 0) mixTo(col, footRock(w, x, z), foot);
       colors[v * 3] = col[0]!; colors[v * 3 + 1] = col[1]!; colors[v * 3 + 2] = col[2]!;
     }
   }
@@ -121,6 +130,27 @@ export function buildTile(w: WorldLand, level: number, i: number, j: number): Ti
   }
   return { level, i, j, positions, normals, colors, heights, min, max };
 }
+
+/** How much the sea point at row r, column c of the heights `h` (B a side) is the foot of a sea cliff, 0..1: high ground beside it. */
+function cliffFoot(h: Float64Array, B: number, r: number, c: number): number {
+  let high = 0;
+  for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+    const rr = r + dr, cc = c + dc;
+    if (rr >= 0 && cc >= 0 && rr < B && cc < B) high = Math.max(high, h[rr * B + cc]!);
+  }
+  return smoothstep(CLIFF_FOOT, CLIFF_FOOT * 4, high);
+}
+
+/** A sea cliff's rock at its foot: grey, or sandstone in mesa country. */
+const footColour = [0, 0, 0];
+function footRock(w: WorldLand, x: number, z: number): number[] {
+  footColour[0] = ROCK[0]; footColour[1] = ROCK[1]; footColour[2] = ROCK[2];
+  mixTo(footColour, STRATA[0]!, w.land.skeleton.mesaWeight(x, z));
+  return footColour;
+}
+
+/** Ground this high beside a point of the sea makes it a cliff's foot (fully at four times it), metres. */
+const CLIFF_FOOT = 15;
 
 /** The grid's edge vertices in skirt order: the north edge west to east, the east edge, the south edge, the west edge. */
 export function edgeVertices(): number[] {
@@ -155,6 +185,23 @@ export function tileIndex(): Uint32Array {
   return Uint32Array.from(out);
 }
 
+/**
+ * Mesa country's colours at (x, z), over `out`: the plateaus' tops dry, set apart from the green floors between them;
+ * their walls in level bands of sandstone (the bands wander a little, as layers of rock do).
+ */
+function mesa(w: WorldLand, x: number, z: number, y: number, out: number[]): void {
+  const sk = w.land.skeleton, k = sk.mesaWeight(x, z);
+  if (k <= 0.05) return;
+  const r = sk.mesaRise(x, z), tall = sk.lastMesa.tall;
+  if (r <= 0 || tall <= 0) return;
+  const f = r / tall;
+  mixTo(out, MESA_TOP, k * 0.8 * smoothstep(0.9, 1, f));
+  const wall = k * smoothstep(0.03, 0.12, f) * (1 - smoothstep(0.93, 0.99, f));
+  if (wall <= 0) return;
+  const band = Math.floor(y / STRATUM + FRAY.fbm2(x / 2_000 - 3.3, z / 2_000 + 8.1, 2) * 1.5);
+  mixTo(out, STRATA[((band % STRATA.length) + STRATA.length) % STRATA.length]!, wall * 0.9);
+}
+
 /** The ground's colour at (x, z): the sea floor by depth, sand on the beach, the biome, rock where steep, snow high up, water in rivers and lakes. */
 function paint(w: WorldLand, x: number, z: number, y: number, slope: number, step: number, widen: number, hydro: WorldLand['land']['hydro'], out: number[]): void {
   if (y < 0) {
@@ -169,6 +216,7 @@ function paint(w: WorldLand, x: number, z: number, y: number, slope: number, ste
   out[0] = base[0]; out[1] = base[1]; out[2] = base[2];
   mixTo(out, SAND, 1 - smoothstep(1.5, 3.5, y));
   mixTo(out, ROCK, smoothstep(0.55, 0.9, slope));
+  mesa(w, x, z, y, out);
   mixTo(out, SNOW, smoothstep(SNOW_LINE, SNOW_LINE + 150, y) * (1 - smoothstep(0.7, 1.1, slope)));
   // Rivers and lakes are traced only for the lived land (far out the land's big shape has none).
   if (Math.max(Math.abs(x), Math.abs(z)) > FAR) return;

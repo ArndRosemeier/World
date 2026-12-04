@@ -54,9 +54,9 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
 | the testbed | `tools/sim/headless.ts` (`npm run testbed`) | per-layer costs, wall per day, slowest tick, deliberation wait; `--check` against docs/CHECKS.md |
 | a new world | `src/sim/genesis.ts` `genesis` | places in seeded clusters on the peninsula's dry land (per km² of it), springs within 200 m of a river or lake; agents in bands of ~25 on land that know the nearest place of each kind; a loud error if the land has no room |
 | the land of a seed | `src/land/world.ts` `worldLand` → `WorldLand` | one per seed and thread; `land` (its `height`, `biomeAt`, `hydro`), `onPeninsula` (dry, in the map, south of the isthmus's saddle `saddleZ`: where the simulation lives), `byWater` |
-| the land's shape | `src/land/shape.ts` `WORLD_SHAPE`, `WORLD_HYDRO` | `@futuremagic/land` data: biomes, landforms, kinds; drainage of 500 m cells, rivers from 15 km² |
+| the land's shape | `src/land/shape.ts` `WORLD_SHAPE`, `WORLD_HYDRO` | `@futuremagic/land` data: biomes, landforms, kinds (open, downs, mesa; 5 km stretches); drainage of 500 m cells, rivers from 4 km² |
 | the peninsula | `@futuremagic/land` `peninsula` (in `WorldLand`) | 24 km, after Banks Peninsula: a fractal coast, drowned valleys, an isthmus narrowing to 1.8 km at a lifted saddle (600–1,600 m on seeds 1–5; ledger row 16) |
-| the view's ground | `src/land/tile.ts` `buildTile`, `groundHeight` | quadtree over 131 km, 64×64 cells a tile, levels 0–8 (8 m cells); the full land within 18 km of the middle, the land's big shape alone past 24 km (no water traced out there); the sea drawn flat at 0, coloured by depth |
+| the view's ground | `src/land/tile.ts` `buildTile`, `groundHeight` | quadtree over 131 km, 64×64 cells a tile, levels 0–8 (8 m cells); the full land within 18 km of the middle, the land's big shape alone past 24 km (no water traced out there); the sea drawn flat at 0, coloured by depth; mesa country's dry tops and banded walls; a sea cliff's face rock down to the water |
 | land workers | `src/host/land.ts` `LandWorkers`, `src/host/land.worker.ts` | up to 4 Web Workers build tiles in the order the view wants them |
 | the ground in the view | `src/app/terrain.ts` `Terrain` | picks tiles by distance (split within 2 sides, levels 0–3 within 4: 125 m cells at the farthest eye), draws a parent until all four children are built, stitches a fine edge to a coarser neighbour; `drawnHeight` (markers, the eye) reads the finest tile built |
 | where an agent is | `src/sim/state.ts` `positionAt` | a leg (x0, z0, t0) → (x1, z1, t1) in closed form |
@@ -104,8 +104,11 @@ clock at t ──► think (each shard, in parallel, reads the frozen state, wri
   in the four round the origin. Anything that reads the full height or the rivers farther out traces more (the view's
   far tiles use the big shape alone for that reason). Worlds of one seed share their traced tiles in a thread only
   when their coasts' keys agree (`Outline.key`, AssetGenerator #226).
-- **A small map has no rivers.** Below about 10 km the catchments stay under 15 km² and genesis finds no water for
-  springs (a loud error); tests use the full 24 km map.
+- **A small map has no rivers.** Below about 10 km the catchments stay under the 4 km² a river needs and genesis finds
+  no water for springs (a loud error); tests use the full 24 km map. The drowned valleys cut catchments up too: at
+  15 km² seed 2 had none.
+- **Tiles share one index buffer.** A tile let go must drop it before its geometry is disposed (`Terrain.forget`), or
+  three frees the GPU buffer under every tile still drawn.
 
 ## Known debt
 

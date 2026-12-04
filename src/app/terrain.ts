@@ -206,6 +206,9 @@ export class Terrain {
       this.tiles.delete(id);
       this.version++;
       t.mesh.removeFromParent();
+      // The index is every tile's (`this.index`): let go of it first, or disposing the geometry frees its GPU buffer
+      // under the tiles still drawn ("setIndexBuffer: parameter 1 is not of type 'GPUBuffer'").
+      t.mesh.geometry.setIndex(null);
       t.mesh.geometry.dispose();
     }
   }
