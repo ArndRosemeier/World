@@ -44,8 +44,12 @@ const BUILDS = ['repair (kneeling)', 'interact'] as const;
 const PACE = { walk: 1.4, jog: 3.6 } as const, PACE_HEIGHT = 1.75;
 /** Clip rates: no slower than this (a slow walk), no faster than this (a blur). */
 const RATE = [0.8, 1.8] as const;
-/** Most figures of one kind: grown men and women, and children of each sex. */
-const MAX_GROWN = 48, MAX_CHILD = 24;
+/**
+ * Most figures of one kind (a people's men, women, boys or girls) round the eye. Enough that a village is all bodies,
+ * never bodies and posts at one distance: the busiest kind near a village on seeds 1 to 4 by year 10 was 36 grown
+ * and 49 children (orc boys); twice that. More than this near the eye shows on the HUD (`crowded`).
+ */
+const MAX_GROWN = 96, MAX_CHILD = 96;
 /** A child's proportions at the youngest (Actors' `youth`: 1 a child of about five, 0.5 of about ten). */
 const YOUTH = 0.6;
 

@@ -19,6 +19,8 @@ export abstract class NearCrowd<S extends CrowdBody> {
   shown = new Uint8Array(0);
   /** Bodies drawn at the last placing. */
   count = 0;
+  /** Slots near the eye at the last placing that got no body (their kind full, or not in yet): the view draws them plain. */
+  crowded = 0;
   protected readonly by = new Map<number, S>();
   private readonly near = new NearEye();
   private readonly kept = new Set<number>();
@@ -51,6 +53,7 @@ export abstract class NearCrowd<S extends CrowdBody> {
     for (const i of this.by.keys()) if (!kept.has(i)) this.drop(i);
     for (const i of drawn) show(i);
     this.count = this.by.size;
+    this.crowded = near.length - drawn.length;
   }
 
   /** Slot `i`'s body: `make()`'s the first time it is drawn. */
