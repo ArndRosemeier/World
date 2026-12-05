@@ -136,7 +136,7 @@ async function main(): Promise<void> {
     const st = world.link.stats, tiles = ground.counts;
     $('hud').textContent =
       `${yearText(shown)} · ${clockText(shown)}  ·  ${speed === 0 ? 'paused' : `${speed}x`}${speed > 0 && actual < speed * 0.9 ? ` (running at ${actual.toFixed(actual < 10 ? 1 : 0)}x: the simulation is behind)` : ''}\n` +
-      `${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places · ${view.animalsShown.toLocaleString('en')} animals · ${(view.folkShown + (view.figures?.count ?? 0)).toLocaleString('en')} people${view.figures?.count ? ` (${view.figures.count} as bodies)` : ''} · ${view.hutsShown.toLocaleString('en')} huts · ${trees.shown.full.toLocaleString('en')} trees near, ${trees.shown.hull.toLocaleString('en')} far · ${(grass.shown.near + grass.shown.far).toLocaleString('en')} grass patches · ${shards} shards · ${fps.toFixed(0)} fps\n` +
+      `${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places · ${view.animalsShown.toLocaleString('en')} animals · ${(view.folkShown + (view.figures?.count ?? 0)).toLocaleString('en')} people${view.figures?.count ? ` (${view.figures.count} as bodies)` : ''}${view.folkIndoors ? ` · ${view.folkIndoors.toLocaleString('en')} asleep indoors` : ''} · ${view.hutsShown.toLocaleString('en')} huts · ${trees.shown.full.toLocaleString('en')} trees near, ${trees.shown.hull.toLocaleString('en')} far · ${(grass.shown.near + grass.shown.far).toLocaleString('en')} grass patches · ${shards} shards · ${fps.toFixed(0)} fps\n` +
       runText(st) +
       `${torn ? ` · ${torn} torn reads` : ''}\n` +
       `eye at ${eye.height < 1000 ? `${eye.height.toFixed(0)} m` : `${(eye.height / 1000).toFixed(1)} km`}` +

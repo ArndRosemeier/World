@@ -127,6 +127,9 @@ export class Terrain {
         let all = true;
         for (let k = 0; k < 4; k++) {
           const ci = i * 2 + (k & 1), cj = j * 2 + (k >> 1), c = this.tiles.get(tileId(level + 1, ci, cj));
+          // Wanted: kept while it compiles and while its brothers come (let go here, it would be asked for again and
+          // built again, round and round, never all four ready: the eye's ground never finished on a fast GPU).
+          if (c) c.used = this.frame;
           if (c?.ready) continue;
           all = false;
           if (!c) asks.push({ id: tileId(level + 1, ci, cj), level: level + 1, i: ci, j: cj, rank: this.rank(level + 1, ci, cj, eye) });
@@ -229,9 +232,9 @@ export class Terrain {
     return level * 1e7 + Math.hypot(x0 + size / 2 - eye.x, z0 + size / 2 - eye.z, eye.y);
   }
 
-  /** Lets go of the tiles longest unused, past KEEP (never one drawn, never the root). */
+  /** Lets go of the tiles longest unused, past KEEP (never one drawn, never one still compiling, never the root). */
   private forget(): void {
-    const old = [...this.tiles.entries()].filter(([, t]) => t.level > 0 && !this.shown.has(t) && t.used < this.frame).sort((a, b) => a[1].used - b[1].used);
+    const old = [...this.tiles.entries()].filter(([, t]) => t.level > 0 && t.ready && !this.shown.has(t) && t.used < this.frame).sort((a, b) => a[1].used - b[1].used);
     for (const [id, t] of old.slice(0, this.tiles.size - KEEP)) {
       this.tiles.delete(id);
       this.version++;

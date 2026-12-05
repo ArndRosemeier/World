@@ -29,6 +29,26 @@ export const WORKING = GRAZING;
 
 /** Hours a grown one goes out (morning trip from, back for midday, afternoon trip from, back for the evening). */
 const OUT = [7, 12, 13, 18.5] as const;
+/** The hour the people go to sleep; they wake an hour before the morning trip. */
+const BED = 21;
+
+/** Whether `hour` (0..24) is night for the people: from BED until an hour before they go out, they sleep. */
+export function nightHour(hour: number): boolean {
+  return hour < OUT[0] - 1 || hour >= BED;
+}
+
+/**
+ * Whether person `i` is asleep indoors at `t`: resting by night at a camp whose site has huts standing (inside one:
+ * the view draws neither their body nor their post). Out in a camp of no huts they sleep on the ground.
+ */
+export function indoorsAt(st: SimState, i: number, t: number): boolean {
+  const F = st.folk;
+  if (F.mode[i] !== RESTING || movingAt(F, i, t)) return false;
+  const day = Math.floor(t / DAY);
+  if (!nightHour((t - day * DAY) / HOUR)) return false;
+  const site = st.bands.site[st.persons.band[i]!]!;
+  return site >= 0 && st.sites.huts[site]! > 0;
+}
 /** The share of its people's reach a forager's spot lies within. */
 const FORAGE = 0.6;
 /** How far out from a hut's walls its builders work (m), and how much of the wall each needs (m). */
@@ -129,9 +149,8 @@ export class Folk extends BodyThinker {
     }
     // At the camp: back to its place there; by day it sits and works about the camp, at night it sleeps.
     if (away > 8) { out.push(id, away > 1_500 ? DASH : STROLL, camp[0]! + spot[0]!, camp[1]! + spot[1]!, tau); return; }
-    const night = hour < OUT[0] - 1 || hour >= 21;
-    if (night) {
-      const wake = (hour >= 21 ? 24 - hour + OUT[0] - 1 : OUT[0] - 1 - hour) * HOUR;
+    if (nightHour(hour)) {
+      const wake = (hour >= BED ? 24 - hour + OUT[0] - 1 : OUT[0] - 1 - hour) * HOUR;
       out.push(id, PAUSE, Math.max(10 * 60, wake + 20 * 60 * this.rnd(i, 3)), RESTING, tau);
       return;
     }

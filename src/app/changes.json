@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.008",
+    "date": "2026-12-05",
+    "changes": [
+      "The world opens in its first morning, so you see people set out to work instead of a dark camp of people standing still. At night (from 9 pm) they sleep: inside their huts, or lying on the ground at a camp with no huts. Camps no longer stand in rivers.",
+      "Fixed: the ground near the eye could stop loading on a fast graphics card, building the same pieces over and over while memory grew and the frame rate sank (seen on a real PC at 0.007)."
+    ]
+  },
+  {
     "version": "0.007",
     "date": "2026-12-05",
     "changes": [

@@ -90,6 +90,8 @@ const NO_VILLAGE = { people: 12, occupied: 0.5 } as const;
 const SEE = 12_000, TOP = 5;
 /** How far round its band's camp a body sleeps and sits, metres (folk.ts, `placeFolk`). */
 export const CAMP_SPREAD = 25;
+/** Metres from fresh water (a river's bank, a lake) a camp's middle keeps: its people and huts stand on dry ground. */
+const DRY = 60;
 /** Kilometres from a tract to the tracts round it within `SEE` (by their offset). */
 const AWAY = ((): Float64Array => {
   const R = Math.ceil(SEE / TRACT_SIDE), w = 2 * R + 1, out = new Float64Array(w * w);
@@ -213,11 +215,13 @@ function kinOf(state: SimState): Kin {
   const field = state.field, h = state.size / 2, north = state.shared.entry[1];
   const lives = (q: number): boolean => field.land[q] === 1 && -h + (Math.floor(q / n) + 0.5) * state.fieldCell >= north;
   const { land, start: landStart } = cellsByCoarse(n, per, ts, lives);
-  const campK = new Int32Array(tracts).fill(NONE), water = new Float64Array(tracts).fill(Infinity);
+  // A tract's camp: the hectare nearest fresh water whose middle lies at least DRY from it (its tents and huts stand on
+  // dry ground, not in the river), else the driest.
+  const campK = new Int32Array(tracts).fill(NONE), water = new Float64Array(tracts).fill(Infinity), wet = (w: number): number => (w >= DRY ? w : 1e9 - w);
   for (let c = 0; c < tracts; c++) {
     for (let q = landStart[c]!; q < landStart[c + 1]!; q++) {
       const at = land[q]!, w = field.water[at]!;
-      if (w < water[c]! || campK[c] === NONE) { water[c] = w; campK[c] = at; }
+      if (campK[c] === NONE || wet(w) < wet(water[c]!)) { water[c] = w; campK[c] = at; }
     }
   }
   const waters = new Float64Array(2 * tracts), cell = (state.fieldCell * state.fieldCell) / 1e6;

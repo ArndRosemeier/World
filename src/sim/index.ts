@@ -17,7 +17,7 @@ export { CAUSES, COARSE, KILLED, emptyFaunaStats, FEMALE, faunaCensus, HUNGER, H
 export * from './peoples';
 export { clearedShares, clearingRadius, hutSpot, TREE_AREA } from './camp';
 export { B_BUILD, B_FEAR, B_FIELDS, B_HOME, B_JOIN, B_MOVE, B_NEW, B_SPLIT, B_STAY, CAMP_SPREAD, D_COLD, D_HUNGER, D_ILL, D_OLD, DEATHS, emptyPeopleStats, peopleCensus, PLANS, siteStandsAt, TRACT_SIDE, type PeopleCensus, type PeopleStats } from './people';
-export { WORKING } from './folk';
+export { indoorsAt, nightHour, WORKING } from './folk';
 export { PlaceIndex } from './places';
 export { Thinker, SEARCH_RADIUS, LAYERS, LAYER_BUDGET_US, LAYER_STATS, L_CHOICE, L_PLAN, L_REFLECT, L_REFLEX, L_SOCIAL, FLEE_SECONDS, type ThinkOptions } from './think';
 export { applyDragons, dragonAt, dragonStorm } from './events';
