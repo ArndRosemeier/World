@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.010",
+    "date": "2026-12-05",
+    "changes": [
+      "Animals up close: come down near a herd and the animals round you are real animals, not boxes: red deer grazing with their fawns, wild boar lying at rest, wolves, bears, horses, bison, geese and the rest, each walking, running, grazing, lying down or flying as it does in the world.",
+      "The animal models are licensed for Arnd's projects only; a note in this panel says so. The web build shows them once the PRIVATE_ASSETS_TOKEN secret is set for World (as for MasterWorld); until then it says on the page that its animals stay boxes."
+    ]
+  },
+  {
     "version": "0.009",
     "date": "2026-12-05",
     "changes": [

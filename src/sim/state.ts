@@ -616,6 +616,19 @@ export function positionAt(a: Legs, i: number, t: number, out: Float64Array | nu
   out[1] = a.z0[i]! + (a.z1[i]! - a.z0[i]!) * f;
 }
 
+/** Which way row `i`'s leg heads (radians about +y, 0 along +z, as a body is turned), or `still` for a leg that goes nowhere. */
+export function headingOf(a: Legs, i: number, still: number): number {
+  const dx = a.x1[i]! - a.x0[i]!, dz = a.z1[i]! - a.z0[i]!;
+  return dx * dx + dz * dz > 1e-6 ? Math.atan2(dx, dz) : still;
+}
+
+/** How fast row `i` goes along its leg (m/s; 0 for a leg that goes nowhere or takes no time). */
+export function legSpeed(a: Legs, i: number): number {
+  const dt = a.t1[i]! - a.t0[i]!;
+  const dx = a.x1[i]! - a.x0[i]!, dz = a.z1[i]! - a.z0[i]!;
+  return dt > 0 ? Math.sqrt(dx * dx + dz * dz) / dt : 0;
+}
+
 /** The squared distance from place `j` to (x, z), m². */
 export function placeDistance2(p: Frozen<typeof PLACE>, j: number, x: number, z: number): number {
   const dx = p.x[j]! - x, dz = p.z[j]! - z;

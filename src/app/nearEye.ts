@@ -1,6 +1,7 @@
 /**
  * Who is near the eye: the one way the view picks what it draws in full round the point the eye looks at (the
- * people's bodies, figures.ts; the huts' models, huts.ts). Slots within their reach of that point, nearest first.
+ * people's and animals' bodies through NearCrowd, nearCrowd.ts; the huts' models, huts.ts). Slots within their reach of
+ * that point, nearest first.
  */
 export class NearEye {
   /** The slots found by the last `gather`, nearest first (ties by slot). */
