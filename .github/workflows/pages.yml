@@ -52,7 +52,8 @@ jobs:
           path: vendor/private-assets
           sparse-checkout: wildmesh3d
       - if: env.PRIVATE_ASSETS_TOKEN == ''
-        run: echo "::warning::No PRIVATE_ASSETS_TOKEN secret: the built world has no library animals (they stay blocks near the eye)."
+        run: |
+          echo "::warning::No PRIVATE_ASSETS_TOKEN secret, so the built world has no library animals (they stay blocks near the eye)."
       # Into public/packs: public/ is kept in git (.gitkeep), since actors-packs downloads beside the folder it fills.
       - name: The people's packs (Actors' release, about 600 MB) and the library animals
         run: npm run packs

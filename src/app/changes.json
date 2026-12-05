@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.011",
+    "date": "2026-12-05",
+    "changes": [
+      "The web page is published again: 0.010's publishing step had a typo and stopped before it, so the page still showed 0.009."
+    ]
+  },
+  {
     "version": "0.010",
     "date": "2026-12-05",
     "changes": [
