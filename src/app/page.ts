@@ -3,7 +3,7 @@
  * the URL options, the clock's words and the version with its change history.
  */
 import { GraphicsUnavailable } from '@futuremagic/stage';
-import { DAY, YEAR } from '../sim/time';
+import { DAY, HOUR, YEAR } from '../sim/time';
 import HISTORY from './changes.json';
 
 export const $ = <T extends HTMLElement>(id: string): T => {
@@ -73,10 +73,18 @@ export function option(name: string, fallback: number): number {
 }
 
 /**
+ * Where a world without minds is first shown, unless the URL says: its first morning, as the people wake and go out
+ * to work (at midnight, where the clock starts, they all sleep). The world runs there before it is shown (seconds).
+ */
+const FIRST_MORNING = 6.5 * HOUR;
+
+/**
  * The URL's `from=Y`: start Y years in (a fraction picks the season: 0.3 is midsummer of the first year). Only a
- * world without minds can run there first: its fields grow years in seconds (host/sim.worker.ts).
+ * world without minds can run there first: its fields grow years in seconds (host/sim.worker.ts). Without it, a
+ * world without minds is shown from its first morning (`FIRST_MORNING`), one with minds from its start.
  */
 export function startTime(minds: boolean): number {
+  if (!hasOption('from')) return minds ? 0 : FIRST_MORNING;
   const from = option('from', 0);
   if (from > 0 && minds) throw new Error(`URL option from=${from}: only a world without agents or dragons runs years ahead`);
   return from * YEAR;

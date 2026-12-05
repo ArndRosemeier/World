@@ -9,8 +9,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  aliveAt, copyState, DAY, DEATHS, EMPTY, emptyStats, FACTION_COUNT, FOODS, genesis, KILLED, CAUSES, lifeHash, LocalPool, passTime, peopleCensus, PEOPLES, PEOPLE_COUNT,
-  PLANS, positionAt, Sim, SimState, SPECIES, speciesIndex, STANDING, TRACT_SIDE,
+  aliveAt, copyState, DAY, DEATHS, EMPTY, emptyStats, FACTION_COUNT, FOODS, genesis, HOUR, indoorsAt, KILLED, CAUSES, lifeHash, LocalPool, nightHour, passTime, peopleCensus,
+  PEOPLES, PEOPLE_COUNT, PLANS, positionAt, Sim, SimState, SPECIES, speciesIndex, STANDING, TRACT_SIDE,
 } from '../src/sim';
 
 /** The opening world of seed 2, made once: each test works on its own copy. */
@@ -89,6 +89,23 @@ test('a living run and a history run of the same days give the same people, day 
   }
   assert.ok(alive > 0 && moved === alive, `${moved} of ${alive} bodies thought`);
   assert.ok(home > 0.9 * alive, `${home} of ${alive} at their camps at midnight`);
+});
+
+test('at night the people sleep: indoors where their camp has huts, on the ground where it has none; by day no one is indoors', () => {
+  const st = world(), P = st.persons, Bd = st.bands, huts = st.sites.huts as unknown as Uint16Array;
+  assert.ok(nightHour(0) && nightHour(22) && !nightHour(7) && !nightHour(12));
+  // The opening world at midnight, everyone asleep by their camp; give the first band's site two huts.
+  const first = Bd.site[P.band[0]!]!;
+  huts[first] = 2;
+  let inside = 0, outside = 0, wrong = 0;
+  for (let i = 0; i < st.personSlots; i++) {
+    if (!aliveAt(P.people, P, i, st.t)) continue;
+    const housed = Bd.site[P.band[i]!] === first;
+    if (indoorsAt(st, i, st.t)) inside++; else outside++;
+    if (indoorsAt(st, i, st.t) !== housed) wrong++;
+    if (indoorsAt(st, i, st.t + 12 * HOUR)) wrong++;
+  }
+  assert.ok(inside > 0 && outside > 0 && wrong === 0, `${inside} indoors, ${outside} out, ${wrong} wrong`);
 });
 
 test('a copy of the world goes on exactly like the original: nothing of the people is kept outside the state', () => {

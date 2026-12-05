@@ -12,7 +12,7 @@
 import { writeBlock, writeRange, writeScaled, writeTint, type SurfaceDraw } from '@futuremagic/stage';
 import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, Mesh, RingGeometry, type BufferGeometry } from 'three/webgpu';
 import type { Link } from '../host/link';
-import { ACT, hutSpot, CONSUMED, dragonAt, eachAnimal, eachPerson, FLEE_SECONDS, heightAt, NEEDS, PEOPLES, positionAt, siteStandsAt, SPECIES, stockAt, TRAVEL, WANDER, YEAR, type SimState } from '../sim';
+import { ACT, hutSpot, CONSUMED, dragonAt, eachAnimal, eachPerson, FLEE_SECONDS, heightAt, indoorsAt, NEEDS, PEOPLES, positionAt, siteStandsAt, SPECIES, stockAt, TRAVEL, WANDER, YEAR, type SimState } from '../sim';
 import type { Ground } from './camera';
 import type { FolkFigures } from './figures';
 import type { HutModels } from './huts';
@@ -87,6 +87,8 @@ export class WorldView {
   frightened = 0;
   animalsShown = 0;
   folkShown = 0;
+  /** People asleep in their huts at the last update (drawn neither as bodies nor as posts: folk.ts `indoorsAt`). */
+  folkIndoors = 0;
   hutsShown = 0;
   private readonly pos = new Float64Array(2);
   private readonly scales = new Float64Array(SPECIES.length);
@@ -197,8 +199,9 @@ export class WorldView {
   private readFolk(t: number, eyeHeight: number): void {
     const st = this.state, P = st.persons, d = this.folk.data;
     const k = markerScale(eyeHeight, 0.6, 4), figured = this.figures?.shown;
-    let n = 0;
+    let n = 0, indoors = 0;
     eachPerson(st, t, this.pos, (i) => {
+      if (indoorsAt(st, i, t)) { indoors++; return; }
       if (figured?.[i]) return;
       const p = P.people[i]!, pe = PEOPLES[p]!, grown = Math.min(1, (t - P.born[i]!) / YEAR / pe.maturity);
       const x = this.pos[0]!, z = this.pos[1]!, h = (pe.height / 1.8) * (0.45 + 0.55 * grown);
@@ -208,6 +211,7 @@ export class WorldView {
     });
     this.folk.count = n;
     this.folkShown = n;
+    this.folkIndoors = indoors;
   }
 
   /**

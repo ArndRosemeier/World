@@ -17,7 +17,7 @@ import type { CrowdFigures, CrowdMan } from '@actors/three';
 import { nodeMaterials } from '@actors/three/webgpu';
 import { deriveSeed, Rng } from '@futuremagic/core';
 import { Box3, Color, Quaternion, SRGBColorSpace, Vector3, type WebGPURenderer } from 'three/webgpu';
-import { aliveAt, BUILDING, CARRYING, DAY, FELLING, FEMALE, hutSpot, movingAt, PEOPLES, positionAt, RUNNING, WALKING, WORKING, YEAR, type SimState } from '../sim';
+import { aliveAt, BUILDING, CARRYING, DAY, FELLING, FEMALE, HOUR, hutSpot, indoorsAt, movingAt, nightHour, PEOPLES, positionAt, RESTING, RUNNING, WALKING, WORKING, YEAR, type SimState } from '../sim';
 import type { Ground } from './camera';
 import { NearEye } from './nearEye';
 import { SURFACE_TABLES } from './materials';
@@ -34,7 +34,9 @@ export const FIGURES_BUILD = 3 * FIGURES_NEAR;
 /** People within this of the point the eye looks at get a figure (m); one who has one keeps it a little farther. */
 const RANGE = 220, KEEP = 1.15;
 /** Clips every build bakes: walking, jogging, working the ground, building, and the ways of resting at the camp. */
-const CLIPS = ['walk', 'jog', 'harvest', 'repair (kneeling)', 'interact', 'chop wood', 'walk carrying', 'idle', 'talk', 'arms folded'] as const;
+const CLIPS = ['walk', 'jog', 'harvest', 'repair (kneeling)', 'interact', 'chop wood', 'walk carrying', 'idle', 'talk', 'arms folded', 'get up from lying'] as const;
+/** Asleep on the ground (a camp of no huts): the first moment of getting up from lying, held. */
+const ASLEEP = 'get up from lying';
 /** At the camp each person rests their own way, and at a hut going up builds their own way (one of these each, by their look's numbers). */
 const RESTS = ['idle', 'talk', 'arms folded'] as const;
 const BUILDS = ['repair (kneeling)', 'interact'] as const;
@@ -94,7 +96,10 @@ interface PeopleKinds {
 interface Shown {
   man: CrowdMan;
   kind: number;
+  /** The clip they play ('' until their first: it starts at once, without a fade, so a paused world shows it too). */
   clip: string;
+  /** Where in a looping clip they start, 0..1 of a few seconds (crowds do not move in step). */
+  phase: number;
   yaw: number;
   own: number;
   rest: string;
@@ -175,7 +180,7 @@ export class FolkFigures {
     if (this.shown.length !== st.personSlots) this.shown = new Uint8Array(st.personSlots);
     const P = st.persons, B = st.folk;
     const near = eyeDist > FIGURES_NEAR ? this.near.clear() : this.near.gather(st.clock.folkTop[0]!, x, z,
-      (i, out) => aliveAt(P.people, P, i, t) && (positionAt(B, i, t, out), true), (i) => RANGE * (this.by.has(i) ? KEEP : 1));
+      (i, out) => aliveAt(P.people, P, i, t) && !indoorsAt(st, i, t) && (positionAt(B, i, t, out), true), (i) => RANGE * (this.by.has(i) ? KEEP : 1));
     // Who keeps a figure: the nearest, while their kind has room; the rest give theirs back.
     const room = new Map<string, number>();
     for (const [name, kind] of this.figures.kinds) room.set(name, kind.max);
@@ -218,8 +223,7 @@ export class FolkFigures {
         tints: dress.dyes.map((d) => rng.pick(d)), show: styles.length ? [rng.pick(styles)] : [],
       });
       const rest = rng.pick(RESTS), build = rng.pick(BUILDS);
-      s = { man, kind: k, clip: rest, yaw: rng.float() * 2 * Math.PI, own: 0.96 + 0.08 * rng.float(), rest, build };
-      this.figures.play(man, rest, { time: rng.float() * 4 });
+      s = { man, kind: k, clip: '', phase: rng.float(), yaw: rng.float() * 2 * Math.PI, own: 0.96 + 0.08 * rng.float(), rest, build };
       this.by.set(i, s);
       this.shown[i] = 1;
     }
@@ -239,11 +243,13 @@ export class FolkFigures {
     // Their height: their people's, a child's growing with age (as the posts, view.ts), a little their own.
     const age = (t - P.born[i]!) / YEAR, grown = Math.min(1, age / pe.maturity);
     const height = pe.height * (k < 2 ? 1 : 0.45 + 0.55 * grown) * s.own, scale = height / kinds.heights[k]!;
-    const clip = moving ? (mode === RUNNING ? 'jog' : mode === CARRYING ? 'walk carrying' : 'walk') : mode === WORKING ? 'harvest' : mode === BUILDING ? s.build : mode === FELLING ? 'chop wood' : mode === WALKING ? 'idle' : s.rest;
+    const asleep = !moving && mode === RESTING && nightHour((t - Math.floor(t / DAY) * DAY) / HOUR);
+    const clip = moving ? (mode === RUNNING ? 'jog' : mode === CARRYING ? 'walk carrying' : 'walk') : asleep ? ASLEEP : mode === WORKING ? 'harvest' : mode === BUILDING ? s.build : mode === FELLING ? 'chop wood' : mode === WALKING ? 'idle' : s.rest;
     const pace = clip === 'walk' || clip === 'walk carrying' ? PACE.walk : clip === 'jog' ? PACE.jog : 0;
     const speed = pace > 0 && legT > 0 ? Math.min(RATE[1], Math.max(RATE[0], Math.sqrt(dx * dx + dz * dz) / legT / (pace * (height / PACE_HEIGHT)))) : 1;
     if (clip !== s.clip) {
-      this.figures.play(s.man, clip, { fade: 0.3, speed });
+      const first = s.clip === '', fade = first ? 0 : 0.3;
+      this.figures.play(s.man, clip, clip === ASLEEP ? { fade, time: 0, speed: 0 } : first ? { fade, speed, time: s.phase * 4 } : { fade, speed });
       s.clip = clip;
     }
     this.at.set(x, ground(x, z), z);
