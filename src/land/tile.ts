@@ -8,7 +8,7 @@
  * sea are seen from afar, the land's big shape alone (`groundHeight`): it needs no rivers traced out there.
  */
 import { Noise, smoothstep } from '@futuremagic/core';
-import { WORLD_SHAPE } from './shape';
+import { DRY, WORLD_SHAPE } from './shape';
 import type { WorldLand } from './world';
 
 /** The quadtree's side, metres (2^17: 131 km, the eye sees about 60 km across at most). */
@@ -225,7 +225,8 @@ function paint(w: WorldLand, x: number, z: number, y: number, slope: number, ste
   const b = w.land.biomeAt(x + FRAY.fbm2(x / 900, z / 900, 2) * 500, z + FRAY.fbm2(x / 900 + 17.3, z / 900 - 4.1, 2) * 500);
   const base = BIOME[b < 0 ? 0 : b]!;
   out[0] = base[0]; out[1] = base[1]; out[2] = base[2];
-  const sand = 1 - smoothstep(1.5, 3.5, y), rock = smoothstep(0.55, 0.9, slope);
+  // The beach: sand up to DRY, where the fields begin (site.ts), a metre's climb from sand to soil.
+  const sand = 1 - smoothstep(DRY - 1, DRY, y), rock = smoothstep(0.55, 0.9, slope);
   mixTo(out, SAND, sand);
   mixTo(out, ROCK, rock);
   const wall = mesa(w, x, z, y, out), snow = smoothstep(SNOW_LINE, SNOW_LINE + 150, y) * (1 - smoothstep(0.7, 1.1, slope));

@@ -15,6 +15,7 @@
  */
 import { clamp, deriveSeed, hash2f, Noise, smoothstep } from '@futuremagic/core';
 import type { Site } from '../land/site';
+import { fieldOf, PATCH_TEXELS, PATCH_TILE, patchNoise, readTexture } from './floor';
 import { BROADLEAF, clearingRadius, EMPTY, GUILDS, HEATH, hutSpot, PEOPLES, PINE, type SimState } from '../sim';
 
 export const WOODS_STRIDE = 6;
@@ -72,23 +73,27 @@ export interface WoodsGround {
   drawnSoil(x: number, z: number): number;
 }
 
-/** The noise fields of a seed: the canopy's stands, groves and clumps, one per broadleaf species for its stands, and the fields'. */
+/** The noise fields of a seed: the canopy's stands, groves and clumps, one per broadleaf species for its stands. */
 export class WoodsNoise {
   readonly seed: number;
   readonly cover: Noise;
   readonly species: readonly Noise[];
-  /** Where in a cell its fields lie. */
-  readonly fields: Noise;
 
   constructor(seed: number) {
     this.seed = deriveSeed(seed, 'woods');
     this.cover = new Noise(deriveSeed(seed, 'woods', 'cover'));
-    this.fields = new Noise(deriveSeed(seed, 'woods', 'fields'));
     this.species = BROAD.map((_, k) => new Noise(deriveSeed(seed, 'woods', 'species', k)));
   }
 }
 
-/** The fields' covers at (x, z), read between the cells' middles: broadleaf, pine, heath, tilled and cleared into `out`. */
+/** The patches' noise (floor.ts `patchNoise`), made once: the fields' edges in it. */
+let edges: Uint8Array | null = null;
+const EDGE = new Float64Array(4);
+
+/**
+ * The fields' covers at (x, z), read between the cells' middles: broadleaf, pine, heath, tilled, cleared and the
+ * field's share (tilled outside the clearing, as the ground's texture holds it: src/map/paint.ts `fieldShare`) into `out`.
+ */
 function fieldsAt(f: WoodsFields, s: WoodsSite, x: number, z: number, out: Float64Array): void {
   const u = (x + s.size / 2) / s.cell - 0.5, v = (z + s.size / 2) / s.cell - 0.5;
   const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
@@ -102,6 +107,7 @@ function fieldsAt(f: WoodsFields, s: WoodsSite, x: number, z: number, out: Float
     out[2] += w * f.cover[k * GUILDS + HEATH]!;
     out[3] += w * f.tilled[k]!;
     out[4] += w * f.cleared[k]!;
+    out[5] += w * f.tilled[k]! * (1 - f.cleared[k]!);
   }
 }
 
@@ -111,7 +117,7 @@ function fieldsAt(f: WoodsFields, s: WoodsSite, x: number, z: number, out: Float
  */
 export function placeWoods(noise: WoodsNoise, fields: WoodsFields, site: WoodsSite, ground: WoodsGround, x0: number, z0: number, side: number, spacing: number): Float32Array {
   const seed = noise.seed, near = spacing === NEAR_SPACING, thin = (spacing / NEAR_SPACING) ** 2, area = NEAR_SPACING ** 2;
-  const at = new Float64Array(5), weight = new Float64Array(BROAD.length), out: number[] = [];
+  const at = new Float64Array(6), weight = new Float64Array(BROAD.length), out: number[] = [];
   const n = Math.round(side / spacing), gi0 = Math.round(x0 / spacing), gj0 = Math.round(z0 / spacing);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const gi = gi0 + i, gj = gj0 + j, roll = hash2f(seed, gi * 7 + spacing, gj);
@@ -119,11 +125,14 @@ export function placeWoods(noise: WoodsNoise, fields: WoodsFields, site: WoodsSi
     // Where it stands (the records hold 32-bit floats): read there, so a plant at a field's edge keeps to its side.
     const x = Math.fround((gi + hash2f(seed + 1, gi, gj)) * spacing), z = Math.fround((gj + hash2f(seed + 2, gi, gj)) * spacing);
     fieldsAt(fields, site, x, z, at);
-    // A cell's covers are its means, its fields and clearings (no wild there) included: the fields lie in blobs over
-    // the tilled share (the clearings are the camps', `campWoods`), and the wild beyond is as thick as the means
-    // over what they leave.
+    // A cell's covers are its means, its fields and clearings (no wild there) included: no tree in a field, where the
+    // ground draws it and the crops stand (floor.ts `fieldOf`; the clearings are the camps', `campWoods`), and the
+    // wild beyond is as thick as the means over what they leave.
     const tilled = at[3]!;
-    if (tilled > 0 && clamp(0.5 + 0.8 * noise.fields.n2(x / 45, z / 45), 0.001, 0.999) <= tilled) continue;
+    if (at[5]! > 0) {
+      edges ??= patchNoise();
+      if (fieldOf(at[5]!, readTexture(edges, PATCH_TEXELS, x / PATCH_TILE, z / PATCH_TILE, true, false, EDGE)[2]!) > 0) continue;
+    }
     const wild = Math.max(0.05, 1 - tilled - at[4]!), canopy = Math.min(1, (at[0]! + at[1]!) / wild), heath = Math.min(1, at[2]! / wild);
     // The canopy wanders where the woods are open or thinning (stands of two dozen trees across, groves, clumps);
     // closed woods stay closed and open land open.

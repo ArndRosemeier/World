@@ -64,3 +64,8 @@ export const TRUNK_FAR_LOOK = LOOKS.add({ name: 'trunk far', color: '#ffffff', r
  * the colour the ground's grass shows there; a little light through them against the sun; swaying.
  */
 export const GRASS_LOOK = LOOKS.add({ name: 'grass', color: '#ffffff', roughness: 0.85, sway: 1, translucency: 0.45 });
+/**
+ * The crops standing in the fields near the eye (crops.ts): stalks and ears coloured per vertex, tinted per patch to the
+ * crop's colour now (green, then gold; the stubble straw); a little light through them; stiffer in the wind than grass.
+ */
+export const CROP_LOOK = LOOKS.add({ name: 'crop', color: '#ffffff', roughness: 0.8, sway: 0.6, translucency: 0.35 });
