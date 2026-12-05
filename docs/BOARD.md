@@ -22,6 +22,7 @@ DONE  | M4+ | huts are built: builders at the hut going up, its stages near the 
 DOING | M4+ | timber felled round the camps (the sim: clearings, fellers, haulers done); near the eye: stumps, the log pile filling, chopping and carrying figures, with the trees' drawing; a fallen hut a ruin | src=ledger row 36
 DOING | M4+ | the ground up close: pictures of grass, heath, litter, soil, sand and scree near the eye (done); grass standing up in tufts to 70 m (done); trodden paths, crops in the fields (next) | src=ledger rows 40, 41
 DONE  | M4+ | people by the clock: the world opens in its first morning; asleep by night, in their huts or on the ground; camps out of the rivers | src=ledger row 42
+DONE  | fix | the ground's tiles: a tile still compiling, or waiting for its brothers, is never let go (on a fast GPU the eye's ground never finished: built again and again, memory up 6 MB/s, 37 to 11 fps in two minutes; test/terrain.test.ts) | src=docs/ARCHITECTURE.md
 DONE  | fix | stores under a roof keep (a sixth spoils in a year, not 70 %): the dwarves hold (72–85 to 70–133 after 50 years); the gate checks every people against its own start | src=ledger row 32
 QUEUE | tune | the elves drift down on three seeds (65–82 % of their start after 50 years, under one elf generation); the humans triple on seed 2 | src=ledger row 32
 QUEUE | v2 | standings that change with contact, feuds and raids (conflict); trade (economy) | src=ledger row 27
