@@ -46,6 +46,8 @@ export class FieldCopy {
 
 /** The 3D ground's colours, woods and layers from the fields: repainted into FIELD_TEXTURES as the plant steps pass. */
 export class FieldTint {
+  /** How many times the textures were painted (the grass standing up, grass.ts, is placed again after each). */
+  painted = 0;
   private readonly copy: FieldCopy;
 
   constructor(state: SimState, link: Link, private readonly site: Site) {
@@ -61,5 +63,6 @@ export class FieldTint {
     paintFieldTextures(this.copy.fields, this.site, t, ground.image.data as Uint8Array, crowns.image.data as Uint8Array, floor.image.data as Uint8Array);
     ground.needsUpdate = true; crowns.needsUpdate = true; floor.needsUpdate = true;
     setFloorColours(floorColours(t));
+    this.painted++;
   }
 }

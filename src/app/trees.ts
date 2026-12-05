@@ -155,7 +155,8 @@ export class TreeView {
   private readonly squares = new WeakMap<PlacedCell, Square>();
   private readonly queue: { x0: number; z0: number; side: number; spacing: number; done: (d: Float32Array) => void }[] = [];
   private readonly ground: WoodsGround;
-  private camps: CampWoods = { clearings: [], hosts: [] };
+  /** The camps' woods round the eye, as last read (the grass, grass.ts, keeps off what they tread). */
+  camps: CampWoods = { clearings: [], hosts: [], trodden: [] };
   private copiedAt = -Infinity;
   private dirty = true;
   private readonly sortedAt = new Vector3(Infinity, 0, 0);

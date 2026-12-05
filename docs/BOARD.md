@@ -3,7 +3,7 @@
 One screen, overwritten in place; true before a report reaches Arnd. Decisions go to the ledger, not here.
 
 ```
-reconciled: branch claude/project-thread-aqhn7e (the ground up close; ledger row 40) · 2026-12-04
+reconciled: branch claude/project-thread-aqhn7e (grass standing up near the eye; ledger row 41) · 2026-12-05
 
 DONE  | M0 | sim core, headless runner, view, cognition testbed (npm run testbed, in CI) | src=docs/DESIGN.md
 DONE  | M1 | @futuremagic/land (AssetGenerator #225, #226), MasterWorld on it (#606, golden unchanged), the peninsula, places on land, ground tiles in the view, eye to 60 km | src=docs/DESIGN.md
@@ -20,7 +20,7 @@ QUEUE | M4+ | farm animals, with the settlements | src=ledger row 22
 DONE  | M4+ | the people near the eye as Actors' crowd figures: five races, men, women and children, dressed and walking, working, resting (Actors 0.39.3) | src=ledger row 33
 DONE  | M4+ | huts are built: builders at the hut going up, its stages near the eye; each people's houses (settlement package) and the elves' flets | src=ledger row 34
 DOING | M4+ | timber felled round the camps (the sim: clearings, fellers, haulers done); near the eye: stumps, the log pile filling, chopping and carrying figures, with the trees' drawing; a fallen hut a ruin | src=ledger row 36
-DOING | M4+ | the ground up close: pictures of grass, heath, litter, soil, sand and scree near the eye (done); grass tufts standing up, trodden paths, crops in the fields (next) | src=ledger row 40
+DOING | M4+ | the ground up close: pictures of grass, heath, litter, soil, sand and scree near the eye (done); grass standing up in tufts to 70 m (done); trodden paths, crops in the fields (next) | src=ledger rows 40, 41
 DONE  | fix | stores under a roof keep (a sixth spoils in a year, not 70 %): the dwarves hold (72–85 to 70–133 after 50 years); the gate checks every people against its own start | src=ledger row 32
 QUEUE | tune | the elves drift down on three seeds (65–82 % of their start after 50 years, under one elf generation); the humans triple on seed 2 | src=ledger row 32
 QUEUE | v2 | standings that change with contact, feuds and raids (conflict); trade (economy) | src=ledger row 27

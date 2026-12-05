@@ -16,9 +16,10 @@
 import { beam, BuildingMat, buildingMesh, Frame, houseShape, makeBuilding, mergeOuts, Out, roofAt, type BuildingMesh, type RGB, type TownBuilding } from '@futuremagic/settlement';
 import { deriveSeed, Rng } from '@futuremagic/core';
 import type { Stage } from '@futuremagic/stage';
-import { BufferAttribute, BufferGeometry, Color, Group, Matrix4, type Mesh } from 'three/webgpu';
+import { Color, Group, Matrix4, type Mesh } from 'three/webgpu';
 import { hutSpot, PEOPLES, siteStandsAt, type SimState } from '../sim';
 import type { Ground } from './camera';
+import { geometryOf } from './geometry';
 import { BUILDING_LOOKS, TURF_LOOK } from './looks';
 import { SURFACE_TABLES } from './materials';
 import { NearEye } from './nearEye';
@@ -199,12 +200,7 @@ export class HutModels {
       c.setRGB(m.tint[k * 3]! / 255, m.tint[k * 3 + 1]! / 255, m.tint[k * 3 + 2]! / 255, 'srgb');
       col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
     }
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(m.position, 3));
-    g.setAttribute('normal', new BufferAttribute(m.normal, 3));
-    g.setAttribute('color', new BufferAttribute(col, 3));
-    g.setAttribute('look', new BufferAttribute(look, 1));
-    g.setIndex(new BufferAttribute(m.index, 1));
+    const g = geometryOf({ position: [m.position, 3], normal: [m.normal, 3], color: [col, 3], look: [look, 1] }, m.index);
     const draw = SURFACE_TABLES.draw([{ geometry: g, twoSided: true }], 1);
     draw.set(0, new Matrix4().makeTranslation(origin[0]!, origin[1]!, origin[2]!));
     return draw.mesh;

@@ -176,12 +176,17 @@ const HOST_OUT = 1.5, HOST_SIZE = [1.05, 1.35] as const;
 /** The species an elf's flet stands among. */
 const HOSTS = ['oak', 'linden'] as const;
 
-/** The woods round the camps near the eye: where plants keep out (`clearings`), and the trees raised huts stand among (`hosts`). */
+/**
+ * The woods round the camps near the eye: where plants keep out (`clearings`), the trees raised huts stand among
+ * (`hosts`), and where no grass grows (`trodden`).
+ */
 export interface CampWoods {
   /** Circles of CLEARING_STRIDE floats (`inClearing`). */
   readonly clearings: number[];
   /** Records (WOODS_STRIDE floats) whose height (y) the caller sets from the ground. */
   readonly hosts: number[];
+  /** Circles of three floats (x, z, radius): a camp's middle, and the floor of every hut on the ground standing or going up. */
+  readonly trodden: number[];
 }
 
 /**
@@ -192,7 +197,7 @@ export interface CampWoods {
  * trees stand either side of each, their crowns round it (the hosts).
  */
 export function campWoods(S: SimState['sites'], x: number, z: number, reach: number, spot: Float64Array): CampWoods {
-  const clearings: number[] = [], hosts: number[] = [];
+  const clearings: number[] = [], hosts: number[] = [], trodden: number[] = [];
   for (let s = 0; s < S.people.length; s++) {
     const p = S.people[s]!;
     if (p === EMPTY || Math.hypot(S.x[s]! - x, S.z[s]! - z) > reach) continue;
@@ -200,11 +205,12 @@ export function campWoods(S: SimState['sites'], x: number, z: number, reach: num
     if (felled > 0) clearings.push(S.x[s]!, S.z[s]!, felled, 0.8 * felled, EDGE_WANDER);
     // The camp's middle: a glade (among a raised camp's trees, a small one).
     clearings.push(S.x[s]!, S.z[s]!, half + 2 + (raised ? 0 : TREE_KEEP), half + 2 + SHRUB_KEEP, 0);
+    trodden.push(S.x[s]!, S.z[s]!, half + 2);
     for (let q = 0; q <= S.huts[s]!; q++) {
       hutSpot(S, s, q, 1, spot);
       const r = half * Math.SQRT2;
       clearings.push(spot[0]!, spot[1]!, r + (raised ? 0.3 : TREE_KEEP), r + SHRUB_KEEP, 0);
-      if (!raised) continue;
+      if (!raised) { trodden.push(spot[0]!, spot[1]!, r); continue; }
       // Either side of the platform, across its width (u), each its own species, size and turn.
       const c = Math.cos(spot[2]!), n = Math.sin(spot[2]!);
       for (const side of [-1, 1]) {
@@ -215,7 +221,7 @@ export function campWoods(S: SimState['sites'], x: number, z: number, reach: num
       }
     }
   }
-  return { clearings, hosts };
+  return { clearings, hosts, trodden };
 }
 
 /** Whether a plant of `kind` at (x, z) stands in one of the `circles` (`campWoods`). */
