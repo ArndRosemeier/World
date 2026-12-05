@@ -60,6 +60,47 @@ interface Season {
   readonly grass: number[];
   readonly heath: number[];
   readonly broad: number[];
+  readonly crop: Crop;
+}
+
+/** The stubble stands until PLOUGH[0] of the year, and the fields are ploughed by PLOUGH[1]; they lie ploughed until the sowing (people.ts `SOW`). */
+const PLOUGH = [0.78, 0.84] as const;
+/** How tall the crop grows (m), and the stubble left after the harvest. */
+const CROP_TALL = 1.0, STUBBLE_TALL = 0.15;
+
+/**
+ * What the tilled fields bear at a time of year (`f`, 0..1 of the year; the same on every field: all are sown in the
+ * sowing season and reaped at the harvest, people.ts `SOW`, `HARVEST`). `far`: a tilled hectare's colour from afar
+ * (sRGB 0..255: ploughed soil, sprouting green, ripening gold, stubble, ploughed again). `stand`: how much of its ground
+ * what grows on it covers (0..1; the rest shows the ploughed soil), `height` (m) and `colour` (sRGB 0..255) of what
+ * stands: the crop, then the stubble. The map, the ground near the eye and the crops standing up (crops.ts) all read it.
+ */
+export interface Crop {
+  readonly far: Rgb;
+  readonly stand: number;
+  readonly height: number;
+  readonly colour: Rgb;
+}
+
+export function cropAt(f: number): Crop {
+  const far = [0, 0, 0], colour = [0, 0, 0];
+  if (f >= SOW[0] && f < HARVEST) {
+    const u = (f - SOW[0]) / (HARVEST - SOW[0]), stand = smoothstep(0, 0.25, u);
+    mix(CROP_GREEN, CROP_GOLD, smoothstep(0.55, 1, u), colour);
+    mix(PLOUGHED, colour as unknown as Rgb, stand, far);
+    return { far: far as unknown as Rgb, stand, height: CROP_TALL * (0.05 + 0.95 * smoothstep(0, 0.6, u)), colour: colour as unknown as Rgb };
+  }
+  if (f >= HARVEST && f < PLOUGH[1]) {
+    const stand = 1 - smoothstep(PLOUGH[0], PLOUGH[1], f);
+    mix(PLOUGHED, STUBBLE, stand, far);
+    return { far: far as unknown as Rgb, stand, height: STUBBLE_TALL, colour: STUBBLE };
+  }
+  return { far: PLOUGHED, stand: 0, height: 0, colour: PLOUGHED };
+}
+
+/** The share of land cell k that is a field (tilled, outside its camp's cleared middle): the crops grow there. */
+export function fieldShare(field: Frozen<typeof FIELD>, k: number): number {
+  return field.tilled[k]! * (1 - field.cleared[k]!);
 }
 
 function seasonAt(t: number): Season {
@@ -72,7 +113,7 @@ function seasonAt(t: number): Season {
   else if (f > 0.72) mix(BROAD_AUTUMN, BROAD_WINTER, smoothstep(0.78, 0.85, f), broad);
   else if (f > 0.66) mix(BROAD_SUMMER, BROAD_AUTUMN, smoothstep(0.66, 0.72, f), broad);
   else mix(BROAD_WINTER, BROAD_SUMMER, smoothstep(0.2, 0.3, f), broad);
-  return { year, grass, heath, broad };
+  return { year, grass, heath, broad, crop: cropAt(f) };
 }
 
 /**
@@ -91,18 +132,9 @@ function cellColours(field: Frozen<typeof FIELD>, site: Site, k: number, s: Seas
   if (layer > 0) for (let q = 0; q < 3; q++) ground[q] = ground[q]! * bare + ((s.grass[q]! * xg + s.heath[q]! * xh) / layer) * w;
   if (canopy > 0) for (let q = 0; q < 3; q++) crown[q] = (s.broad[q]! * xb + PINE_GREEN[q]! * xp) / (xb + xp);
   else for (let q = 0; q < 3; q++) crown[q] = PINE_GREEN[q]!;
-  const tilled = field.tilled[k]!;
-  if (tilled > 0) {
-    // Tilled ground: ploughed in winter, sprouting after the sowing, gold by the harvest, stubble after.
-    const fy = s.year - Math.floor(s.year), crop = [0, 0, 0];
-    if (fy >= SOW[0] && fy < HARVEST) {
-      const u = (fy - SOW[0]) / (HARVEST - SOW[0]);
-      mix(CROP_GREEN, CROP_GOLD, smoothstep(0.55, 1, u), crop);
-      mix(PLOUGHED, crop as unknown as Rgb, smoothstep(0, 0.25, u), crop);
-    } else if (fy >= HARVEST) mix(STUBBLE, PLOUGHED, smoothstep(HARVEST, 1, fy), crop);
-    else for (let q = 0; q < 3; q++) crop[q] = PLOUGHED[q]!;
-    for (let q = 0; q < 3; q++) ground[q] = ground[q]! + (crop[q]! - ground[q]!) * tilled;
-  }
+  // Its fields: ploughed in winter, sprouting after the sowing, gold by the harvest, stubble after (`cropAt`).
+  const tilled = fieldShare(field, k);
+  if (tilled > 0) for (let q = 0; q < 3; q++) ground[q] = ground[q]! + (s.crop.far[q]! - ground[q]!) * tilled;
   const since = s.year - field.burnt[k]!;
   if (since >= 0 && since < 3) {
     const t = (1 - since / 3) * 0.8;
@@ -126,21 +158,34 @@ export function paintFieldTextures(field: Frozen<typeof FIELD>, site: Site, t: n
   const s = seasonAt(t), g = [0, 0, 0], c = [0, 0, 0], f = [0, 0, 0];
   for (let k = 0; k < N; k++) {
     const p = k * 4;
-    if (!field.land[k]) { ground[p + 3] = 0; crowns[p + 3] = 0; floor[p] = floor[p + 1] = floor[p + 2] = 0; continue; }
+    if (!field.land[k]) { ground[p + 3] = 0; crowns[p + 3] = 0; floor[p] = floor[p + 1] = floor[p + 2] = floor[p + 3] = 0; continue; }
     const canopy = cellColours(field, site, k, s, g, c, f);
     ground[p] = g[0]!; ground[p + 1] = g[1]!; ground[p + 2] = g[2]!; ground[p + 3] = 255;
     crowns[p] = c[0]!; crowns[p + 1] = c[1]!; crowns[p + 2] = c[2]!; crowns[p + 3] = Math.round(canopy * 255);
-    floor[p] = Math.round(f[0]! * 255); floor[p + 1] = Math.round(f[1]! * 255); floor[p + 2] = Math.round(f[2]! * 255); floor[p + 3] = 255;
+    floor[p] = Math.round(f[0]! * 255); floor[p + 1] = Math.round(f[1]! * 255); floor[p + 2] = Math.round(f[2]! * 255);
+    floor[p + 3] = Math.round(fieldShare(field, k) * 255);
   }
+}
+
+/** What the ground's layers stand for at a time (`floorColours`): their colours (sRGB, 0..255) and the fields' crop. */
+export interface FloorColours {
+  readonly grass: Rgb;
+  readonly heath: Rgb;
+  readonly litter: Rgb;
+  readonly soil: Rgb;
+  /** Ploughed soil, under the crop or bare. */
+  readonly ploughed: Rgb;
+  readonly crop: Crop;
 }
 
 /**
  * The colours the ground's layers stand for at game time `t` (sRGB, 0..255), as `paintFieldTextures` mixes them:
- * grass and heath of the time of year, litter, bare soil. The ground near the eye tints its pictures to them.
+ * grass and heath of the time of year, litter, bare soil, the fields' ploughed soil and their crop. The ground near
+ * the eye tints its pictures to them.
  */
-export function floorColours(t: number): { readonly grass: Rgb; readonly heath: Rgb; readonly litter: Rgb; readonly soil: Rgb } {
+export function floorColours(t: number): FloorColours {
   const s = seasonAt(t);
-  return { grass: s.grass as unknown as Rgb, heath: s.heath as unknown as Rgb, litter: LITTER, soil: SOIL };
+  return { grass: s.grass as unknown as Rgb, heath: s.heath as unknown as Rgb, litter: LITTER, soil: SOIL, ploughed: PLOUGHED, crop: s.crop };
 }
 
 /** Paints the map: `field` (a state's frozen field table) on its `site`, `scale` pixels a cell. */

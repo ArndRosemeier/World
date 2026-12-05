@@ -14,8 +14,9 @@ import path from 'node:path';
 import { openBrowser } from './browser.mjs';
 
 const SHADERS = ['ground', 'surface', 'glow', 'outputColorTransform'];
-/** Seed 1 in year 6 has a human village of 17 huts here; 4 minutes lets the bodies bake on SwiftShader. */
-const WHERE = '?from=6&speed=0&eye=750,6250,60';
+/** Seed 1 in year 6 has a village of 10 huts here (camps keep out of rivers since 0.008); 4 minutes lets the bodies bake on SwiftShader. */
+// Year 6 at midday (6.00142 years: day 2190, 12:26), the people back at the village from the morning's work, not asleep indoors.
+const WHERE = '?from=6.00142&speed=0&eye=571,7039,60';
 const WAIT = Number(process.env.SHADERS_WAIT ?? 240_000);
 
 const base = process.argv[2] ?? 'http://localhost:5300/';

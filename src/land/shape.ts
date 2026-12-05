@@ -52,3 +52,9 @@ export const WORLD_SHAPE: LandShape = {
  * origin, traced in about half a second.
  */
 export const WORLD_HYDRO: HydroOptions = { cell: 500, core: 64, margin: 32, minArea: 4 };
+
+/**
+ * Ground lower than this (m) is the sea or its beach: the simulation's places stand higher, its fields live higher
+ * (site.ts), and the ground is drawn as sand below it (tile.ts), as soil above.
+ */
+export const DRY = 2;

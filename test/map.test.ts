@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FIELD_CELL, type Site } from '../src/land';
-import { paintMap } from '../src/map/paint';
+import { cropAt, paintMap } from '../src/map/paint';
 import { BROADLEAF, FIELD, GRASS, GUILDS, mutable, SimState, YEAR, YEAR_START } from '../src/sim';
 import type { Columns } from '../src/sim/table';
 
@@ -49,4 +49,15 @@ test('the map paints the sea blue, woods dark green, meadows lighter, a fresh bu
   const grazed = paintMap(state.field, site, { scale: 1, t: summer, layer: 'grazers' });
   assert.ok(at(grazed, MEADOW)[0] > meadow[0] + 40, `the grazers' layer tints where they live: ${at(grazed, MEADOW)} from ${meadow}`);
   assert.deepEqual(at(grazed, WOODS), woods, 'and leaves the rest as it was');
+});
+
+test('map: the fields bear what the time of year has them bear', () => {
+  const winter = cropAt(0.05), shoots = cropAt(0.27), ripe = cropAt(0.62), stubble = cropAt(0.7), ploughed = cropAt(0.9);
+  assert.equal(winter.stand, 0, 'ploughed over winter');
+  assert.equal(winter.height, 0);
+  assert.ok(shoots.stand > 0 && shoots.stand < 1 && shoots.height < 0.3, `sprouting: ${shoots.stand.toFixed(2)} of the ground, ${shoots.height.toFixed(2)} m`);
+  assert.ok(ripe.stand === 1 && ripe.height > 0.9 && ripe.colour[0] > ripe.colour[1] && ripe.colour[1] > ripe.colour[2], 'tall and gold by the harvest');
+  assert.ok(stubble.stand === 1 && stubble.height < 0.2, 'stubble after the harvest');
+  assert.equal(ploughed.stand, 0, 'ploughed again before the winter');
+  assert.deepEqual([...ploughed.far], [...winter.far], 'ploughed soil from afar, autumn and winter alike');
 });

@@ -4,14 +4,12 @@
  * build the view's ground and the tests all read the same land from the same seed.
  */
 import { Land, drawnOutline, peninsula, type Peninsula } from '@futuremagic/land';
-import { WORLD_HYDRO, WORLD_SHAPE } from './shape';
+import { DRY, WORLD_HYDRO, WORLD_SHAPE } from './shape';
 import { buildSite, type Site } from './site';
 
 /** Side of the square map, metres (Arnd, ledger row 1: 24 km). */
 export const MAP_SIZE = 24_000;
 
-/** Where the simulation's places may stand: this high above the sea at least (off the beach), metres. */
-const DRY = 2;
 
 export class WorldLand {
   readonly land: Land;

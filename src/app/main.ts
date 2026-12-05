@@ -21,9 +21,11 @@ import { GROUND_LAYERS, GROUND_PICTURE, KINDS, showGroundPictures, standInAttrib
 import { OverlayView } from './overlay';
 import { $, clockText, hasOption, needIsolation, option, runText, showError, speedButtons, startTime, whatsNew } from './page';
 import { Terrain } from './terrain';
-import { GrassView } from './grass';
+import { CROPS } from './crops';
+import { GRASS } from './grass';
 import { TreeView } from './trees';
 import { WorldView } from './view';
+import { StandView } from './stand';
 
 const SPEEDS = [0, 1, 10, 100, 1000] as const;
 
@@ -74,7 +76,7 @@ async function main(): Promise<void> {
   if (!world.map) throw new Error('the simulation sent no ground for the fields');
   const fields = new FieldTint(world.state, world.link, world.map.site);
   const trees = new TreeView(seed, world.state, world.link, world.map.site, ground, stage, (e) => showError('The woods could not be drawn', e));
-  const grass = new GrassView(ground, fields, () => trees.camps.trodden);
+  const grass = new StandView(GRASS, ground, fields, () => trees.camps.trodden), crops = new StandView(CROPS, ground, fields, () => trees.camps.trodden);
   const huts = new HutModels(seed, stage, (e) => showError('The huts could not be built', e));
   view.hutModels = huts;
   const resize = (): void => {
@@ -87,7 +89,7 @@ async function main(): Promise<void> {
   await stage.warmUp();
   // Added once their shaders are built; the builds take turns under the Stage's cap, which frees a turn each frame,
   // so the loop below must already be running (awaiting the adds here would wait forever).
-  Promise.all([ground.group, ground.sea, huts.group, trees.group, grass.group, ...view.meshes(), overlays.mesh].map((m) => stage.add(m))).catch((e) => showError('The view could not be built', e));
+  Promise.all([ground.group, ground.sea, huts.group, trees.group, grass.group, crops.group, ...view.meshes(), overlays.mesh].map((m) => stage.add(m))).catch((e) => showError('The view could not be built', e));
 
   // Time: the display clock runs at the chosen speed but never ahead of the simulation (when the simulation falls
   // behind, the clock slows rather than the world).
@@ -128,6 +130,7 @@ async function main(): Promise<void> {
     eye.update();
     trees.drawFor(shown, eye.camera);
     grass.follow(shown, eye.camera);
+    crops.follow(shown, eye.camera);
     if (!dressing && !view.figures && eye.dist <= FIGURES_BUILD) dress();
     if (!view.update(shown, eye.height, ground.version, eye.target.x, eye.target.z, eye.dist)) torn++;
     view.figures?.tick(speed > 0 ? dt : 0);
@@ -136,7 +139,7 @@ async function main(): Promise<void> {
     const st = world.link.stats, tiles = ground.counts;
     $('hud').textContent =
       `${yearText(shown)} · ${clockText(shown)}  ·  ${speed === 0 ? 'paused' : `${speed}x`}${speed > 0 && actual < speed * 0.9 ? ` (running at ${actual.toFixed(actual < 10 ? 1 : 0)}x: the simulation is behind)` : ''}\n` +
-      `${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places · ${view.animalsShown.toLocaleString('en')} animals · ${(view.folkShown + (view.figures?.count ?? 0)).toLocaleString('en')} people${view.figures?.count ? ` (${view.figures.count} as bodies)` : ''}${view.folkIndoors ? ` · ${view.folkIndoors.toLocaleString('en')} asleep indoors` : ''} · ${view.hutsShown.toLocaleString('en')} huts · ${trees.shown.full.toLocaleString('en')} trees near, ${trees.shown.hull.toLocaleString('en')} far · ${(grass.shown.near + grass.shown.far).toLocaleString('en')} grass patches · ${shards} shards · ${fps.toFixed(0)} fps\n` +
+      `${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places · ${view.animalsShown.toLocaleString('en')} animals · ${(view.folkShown + (view.figures?.count ?? 0)).toLocaleString('en')} people${view.figures?.count ? ` (${view.figures.count} as bodies)` : ''}${view.folkIndoors ? ` · ${view.folkIndoors.toLocaleString('en')} asleep indoors` : ''} · ${view.hutsShown.toLocaleString('en')} huts · ${trees.shown.full.toLocaleString('en')} trees near, ${trees.shown.hull.toLocaleString('en')} far · ${(grass.shown.near + grass.shown.far).toLocaleString('en')} grass patches · ${(crops.shown.near + crops.shown.far).toLocaleString('en')} of crops · ${shards} shards · ${fps.toFixed(0)} fps\n` +
       runText(st) +
       `${torn ? ` · ${torn} torn reads` : ''}\n` +
       `eye at ${eye.height < 1000 ? `${eye.height.toFixed(0)} m` : `${(eye.height / 1000).toFixed(1)} km`}` +

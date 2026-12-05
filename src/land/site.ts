@@ -8,13 +8,12 @@
  */
 import { clamp, smoothstep } from '@futuremagic/core';
 import { chamfer, SHORE, type River } from '@futuremagic/land';
+import { DRY } from './shape';
 import type { WorldLand } from './world';
 
 /** Side of a plant field's cell, metres: a hectare. */
 export const FIELD_CELL = 100;
 
-/** Ground lower than this (m) is sea or beach: no field there (as `WorldLand.onPeninsula`'s `DRY`). */
-const DRY = 2;
 /**
  * Where the continent field, read on a grid of `COARSE` cells, is below `OPEN_SEA` the cell is open sea: on a drawn
  * outline (`reach` 8 km) that is a kilometre out from the coast, and the field changes by less than 0.05 over a coarse

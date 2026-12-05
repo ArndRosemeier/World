@@ -15,8 +15,8 @@
 import { Kinds, INSTANCE_ATTRIBUTES, Surface, SURFACE_ATTRIBUTES } from '@futuremagic/stage';
 import { swayed, WIND_DIR, woodsFromAfar } from '@futuremagic/vegetation/node';
 import {
-  abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, exp, float, int, max, mix, normalize, normalWorld, positionWorld,
-  smoothstep, step, texture, time, uniform, uv, vec3, vec4, vertexColor,
+  abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, cos, exp, float, floor, fract, int, max, mix, normalize, normalWorld,
+  positionWorld, sin, smoothstep, step, texture, time, uniform, uv, vec2, vec3, vec4, vertexColor,
 } from 'three/tsl';
 import {
   BufferGeometry, Color, DataArrayTexture, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, MeshBasicNodeMaterial, MeshStandardNodeMaterial, NoColorSpace,
@@ -24,7 +24,8 @@ import {
 } from 'three/webgpu';
 import type { GroundLayer } from '../host/textures';
 import { FIELD_CELL, MAP_SIZE } from '../land';
-import { PATCH_TEXELS, PATCH_TILE, PATCHES, patchNoise } from './floor';
+import type { FloorColours } from '../map/paint';
+import { FIELD_EDGE, FIELD_SOFT, PATCH_TEXELS, PATCH_TILE, PATCHES, patchNoise } from './floor';
 
 const NO_SHADOW = { cast: false, receive: false } as const;
 
@@ -67,6 +68,12 @@ export const PAINTED_WOODS = { start: uniform(0), width: uniform(1) };
  */
 export const GROUND_LAYERS = ['wildGrass', 'heather', 'forestFloor', 'mud', 'sand', 'scree'] as const;
 const LIVING = 4;
+/** The pictures a field shows again: what stands on it is the grass's, its ploughed soil the bare soil's (mud). */
+const GRASS_PICTURE = 0, SOIL_PICTURE = 3;
+/** A furrow's width (m: ridge to ridge), and how much its sides tilt the light. */
+const FURROW = 0.8, FURROW_TILT = 0.35;
+/** How light the ground under standing crops is (their shade). */
+const UNDER_CROPS = 0.65;
 /** Texels a side of each picture. */
 export const GROUND_PICTURE = 512;
 /** The ground is its pictures within DETAIL_FULL metres of the eye, and the fields' colours alone from DETAIL_END on. */
@@ -103,6 +110,8 @@ export const GROUND_DETAIL = {
   on: uniform(0),
   /** The colours the fields' grass, heath, litter and soil stand for now (linear; fields.ts sets them as the seasons turn). */
   colour: Array.from({ length: LIVING }, () => uniform(new Vector3(1, 1, 1))),
+  /** The fields now (src/map/paint.ts `cropAt`): a field's colour from afar, what stands on it (its colour, and how much of the ground it covers), the ploughed soil (linear). */
+  crop: { far: uniform(new Vector3(1, 1, 1)), colour: uniform(new Vector3(1, 1, 1)), stand: uniform(0), ploughed: uniform(new Vector3(1, 1, 1)) },
   /** Each picture's mean colour (linear), and the metres it spans. */
   mean: GROUND_LAYERS.map(() => uniform(new Vector3(1, 1, 1))),
   metres: GROUND_LAYERS.map(() => uniform(3)),
@@ -127,13 +136,16 @@ export function showGroundPictures(layers: readonly GroundLayer[], size: number)
   GROUND_DETAIL.on.value = 1;
 }
 
-/** The colours the fields' grass, heath, litter and soil stand for (sRGB, 0..255: src/map/paint.ts `floorColours`). */
-export function setFloorColours(c: { readonly grass: readonly number[]; readonly heath: readonly number[]; readonly litter: readonly number[]; readonly soil: readonly number[] }): void {
-  const linear = new Color();
-  [c.grass, c.heath, c.litter, c.soil].forEach((rgb, k) => {
+/** The colours the fields' grass, heath, litter and soil stand for, and their crops (sRGB, 0..255: src/map/paint.ts `floorColours`). */
+export function setFloorColours(c: FloorColours): void {
+  const linear = new Color(), set = (rgb: readonly number[], to: Vector3): void => {
     linear.setRGB(rgb[0]! / 255, rgb[1]! / 255, rgb[2]! / 255, SRGBColorSpace);
-    GROUND_DETAIL.colour[k]!.value.set(linear.r, linear.g, linear.b);
-  });
+    to.set(linear.r, linear.g, linear.b);
+  };
+  [c.grass, c.heath, c.litter, c.soil].forEach((rgb, k) => set(rgb, GROUND_DETAIL.colour[k]!.value));
+  const crop = GROUND_DETAIL.crop;
+  set(c.crop.far, crop.far.value); set(c.crop.colour, crop.colour.value); set(c.ploughed, crop.ploughed.value);
+  crop.stand.value = c.crop.stand;
 }
 
 /**
@@ -154,7 +166,7 @@ export const GROUND = KINDS.define('ground', ['position', 'normal', 'color', 'pl
   const ground = texture(FIELD_TEXTURES.ground, at), crowns = texture(FIELD_TEXTURES.crowns, at), share = texture(FIELD_TEXTURES.floor, at);
   const living = attribute<'float'>('plants', 'float').mul(ground.a);
   const own = vec3(vertexColor().rgb);
-  const floor = mix(own, ground.rgb, living);
+  const afar = mix(own, ground.rgb, living);
   const dist = positionWorld.sub(cameraPosition).length();
 
   // Near the eye: each layer's share, in patches, and its picture.
@@ -163,18 +175,27 @@ export const GROUND = KINDS.define('ground', ['position', 'normal', 'color', 'pl
   const soil = clamp(float(1).sub(share.r).sub(share.g).sub(share.b), 0, 1);
   const shares = [share.r, share.g, share.b, soil];
   const patch = texture(PATCH_NOISE, p.div(PATCH_TILE)), a = patch.r.mul(2).sub(1).mul(PATCHES), b = patch.g.mul(2).sub(1).mul(PATCHES);
+  // The fields (floor.ts `fieldOf`: sharp-edged, the crops standing up there, crops.ts), outside them the wild layers.
+  const edge = patch.b.mul(2).sub(1).mul(FIELD_EDGE).add(0.5), field = smoothstep(edge.sub(FIELD_SOFT), edge.add(FIELD_SOFT), share.a);
+  const wild = float(1).sub(field).mul(living), tilled = field.mul(living), crop = D.crop;
   // Where there is no soil: sand (yellow) or scree (grey); water (blue: a river's bed, a lake's) stays its colour.
   const sandy = smoothstep(0.05, 0.25, own.r.sub(own.b)), bare = float(1).sub(living), wet = smoothstep(0.01, 0.06, own.b.sub(own.r));
   const weight = [
-    share.r.mul(a.add(1)).mul(living), share.g.mul(b.add(1)).mul(living), share.b.mul(float(1).sub(b)).mul(living), soil.mul(float(1).sub(a)).mul(living),
+    share.r.mul(a.add(1)).mul(wild), share.g.mul(b.add(1)).mul(wild), share.b.mul(float(1).sub(b)).mul(wild), soil.mul(float(1).sub(a)).mul(wild),
     bare.mul(sandy), bare.mul(float(1).sub(sandy)),
+    // A field: what stands on it (the grass's picture in the crop's colour), and between, its ploughed soil (the mud's, furrowed).
+    tilled.mul(crop.stand), tilled.mul(float(1).sub(crop.stand)),
   ];
-  const pics = GROUND_LAYERS.map((_, k) => {
+  const pictured = GROUND_LAYERS.map((_, k) => {
     const where = p.div(D.metres[k]!), albedo = texture(PLACEHOLDER.albedo, where), normal = texture(PLACEHOLDER.normal, where);
     albedo.depthNode = int(k); normal.depthNode = int(k);
     D.nodes.albedo.push(albedo); D.nodes.normal.push(normal);
     return { albedo, normal };
   });
+  const pics = [...pictured, pictured[GRASS_PICTURE]!, pictured[SOIL_PICTURE]!];
+  // Furrows: each hectare ploughed its own way, ridges FURROW metres apart.
+  const cell = floor(at.mul(MAP_SIZE / FIELD_CELL)), way = fract(sin(cell.x.mul(12.9898).add(cell.y.mul(78.233))).mul(43758.5453)).mul(Math.PI);
+  const across = vec2(cos(way), sin(way)), phase = p.dot(across).mul((2 * Math.PI) / FURROW), ridge = sin(phase);
   // Where layers meet, the higher relief shows (each layer's height over its share; an absent layer never).
   const height = weight.map((w, k) => w.add(pics[k]!.normal.b.mul(RELIEF)).sub(step(w, 1e-3).mul(10)));
   const top = height.reduce((x, y) => max(x, y));
@@ -182,14 +203,20 @@ export const GROUND = KINDS.define('ground', ['position', 'normal', 'color', 'pl
   const total = show.reduce((x, y) => x.add(y));
   // Tinted: a living layer to its colour now, and by how far the fields' colour is from what their shares give; sand
   // and scree to the land's own colour.
-  const expected = shares.map((s, k) => colour[k]!.mul(s)).reduce((x, y) => x.add(y));
+  const expected = mix(shares.map((s, k) => colour[k]!.mul(s)).reduce((x, y) => x.add(y)), crop.far, share.a);
   const off = clamp(ground.rgb.div(max(expected, vec3(0.02))), 0.25, 4);
-  const tint = GROUND_LAYERS.map((_, k) => (k < LIVING ? colour[k]!.mul(off) : own).div(mean[k]!));
+  const tint = [
+    ...GROUND_LAYERS.map((_, k) => (k < LIVING ? colour[k]!.mul(off) : own).div(mean[k]!)),
+    // Under the crops standing near the eye (stand.ts, to 70 m) their shade; beyond, the crop as it looks from afar.
+    crop.colour.mul(off).div(mean[GRASS_PICTURE]!).mul(mix(float(UNDER_CROPS), float(1), smoothstep(45, 75, dist))),
+    crop.ploughed.mul(off).div(mean[SOIL_PICTURE]!).mul(ridge.mul(0.12).add(0.95)),
+  ];
   const picture = show.map((s, k) => pics[k]!.albedo.rgb.mul(tint[k]!).mul(s)).reduce((x, y) => x.add(y)).div(total);
   const shade = show.map((s, k) => pics[k]!.normal.a.mul(s)).reduce((x, y) => x.add(y)).div(total);
-  const tilt = show.map((s, k) => pics[k]!.normal.rg.mul(2).sub(1).mul(s)).reduce((x, y) => x.add(y)).div(total);
+  const furrowed = across.mul(cos(phase).mul(FURROW_TILT).mul(show[show.length - 1]!.div(total)));
+  const tilt = show.map((s, k) => pics[k]!.normal.rg.mul(2).sub(1).mul(s)).reduce((x, y) => x.add(y)).div(total).add(furrowed);
   const rough = show.map((s, k) => pics[k]!.albedo.a.mul(s)).reduce((x, y) => x.add(y)).div(total);
-  const nearFloor = mix(floor, picture.mul(mix(float(1), shade, 0.7)), near.mul(float(1).sub(wet.mul(bare))));
+  const nearFloor = mix(afar, picture.mul(mix(float(1), shade, 0.7)), near.mul(float(1).sub(wet.mul(bare))));
 
   const far = dist.sub(PAINTED_WOODS.start).div(max(PAINTED_WOODS.width, float(1e-3)));
   const woods = woodsFromAfar(nearFloor, crowns.rgb, crowns.a.mul(living).mul(clamp(far, 0, 1)), float(TREE_SPACING), positionWorld);
