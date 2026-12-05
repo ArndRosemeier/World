@@ -16,10 +16,10 @@ import HumanWorker from '@actors/human/worker?worker';
 import type { CrowdFigures, CrowdMan } from '@actors/three';
 import { nodeMaterials } from '@actors/three/webgpu';
 import { deriveSeed, Rng } from '@futuremagic/core';
-import { Box3, Color, Quaternion, SRGBColorSpace, Vector3, type WebGPURenderer } from 'three/webgpu';
-import { aliveAt, BUILDING, CARRYING, DAY, FELLING, FEMALE, HOUR, hutSpot, indoorsAt, movingAt, nightHour, PEOPLES, positionAt, RESTING, RUNNING, WALKING, WORKING, YEAR, type SimState } from '../sim';
+import { Box3, Color, SRGBColorSpace, type WebGPURenderer } from 'three/webgpu';
+import { aliveAt, BUILDING, CARRYING, DAY, FELLING, FEMALE, headingOf, HOUR, hutSpot, indoorsAt, legSpeed, movingAt, nightHour, PEOPLES, positionAt, RESTING, RUNNING, WALKING, WORKING, YEAR, type SimState } from '../sim';
 import type { Ground } from './camera';
-import { NearEye } from './nearEye';
+import { NearCrowd } from './nearCrowd';
 import { SURFACE_TABLES } from './materials';
 
 /** Where the build serves Actors' pack (`npm run packs` fills public/packs). */
@@ -106,21 +106,14 @@ interface Shown {
   build: string;
 }
 
-export class FolkFigures {
-  /** Per person slot: 1 while drawn as a figure (the view draws no post for them). */
-  shown = new Uint8Array(0);
-  /** Figures drawn at the last placing. */
-  count = 0;
-  private readonly by = new Map<number, Shown>();
+/** The people near the eye as Actors' bodies (`shown`: per person slot, 1 while drawn so; the view draws no post for them). */
+export class FolkFigures extends NearCrowd<Shown> {
   private readonly pos = new Float64Array(2);
   private readonly hut = new Float64Array(3);
-  private readonly near = new NearEye();
-  private readonly at = new Vector3();
-  private readonly turn = new Quaternion();
-  private readonly size = new Vector3();
-  private readonly up = new Vector3(0, 1, 0);
 
-  private constructor(readonly figures: CrowdFigures, private readonly peoples: readonly PeopleKinds[], private readonly seed: number) {}
+  private constructor(figures: CrowdFigures, private readonly peoples: readonly PeopleKinds[], private readonly seed: number) {
+    super(figures, RANGE, KEEP);
+  }
 
   /** Bakes the figures (seconds: the pack loads and every build's clips are baked). `seed`: the world's, for their looks. */
   static async build(renderer: WebGPURenderer, seed: number, say: (text: string) => void): Promise<FolkFigures> {
@@ -177,30 +170,21 @@ export class FolkFigures {
    * metres, nearest first while their kind has room. Reads the state: call it inside the view's consistent read.
    */
   place(st: SimState, t: number, x: number, z: number, eyeDist: number, ground: Ground): void {
-    if (this.shown.length !== st.personSlots) this.shown = new Uint8Array(st.personSlots);
     const P = st.persons, B = st.folk;
-    const near = eyeDist > FIGURES_NEAR ? this.near.clear() : this.near.gather(st.clock.folkTop[0]!, x, z,
-      (i, out) => aliveAt(P.people, P, i, t) && !indoorsAt(st, i, t) && (positionAt(B, i, t, out), true), (i) => RANGE * (this.by.has(i) ? KEEP : 1));
     // Who keeps a figure: the nearest, while their kind has room; the rest give theirs back.
     const room = new Map<string, number>();
     for (const [name, kind] of this.figures.kinds) room.set(name, kind.max);
-    const keep = new Set<number>();
-    for (const i of near) {
-      const k = this.kindOf(st, i, t), name = this.peoples[P.people[i]!]!.kinds[k]!, left = room.get(name)!;
-      if (left <= 0) continue;
-      const had = this.by.get(i);
-      if (had && had.kind !== k) { this.figures.remove(had.man); this.by.delete(i); }
-      room.set(name, left - 1);
-      keep.add(i);
-    }
-    for (const [i, s] of this.by) if (!keep.has(i)) { this.figures.remove(s.man); this.by.delete(i); this.shown[i] = 0; }
-    for (const i of keep) this.show(st, i, t, ground);
-    this.count = this.by.size;
-  }
-
-  /** Advances every figure's clip by `dt` real seconds (0 while the world is paused). Once a frame, after `place`. */
-  tick(dt: number): void {
-    this.figures.update(dt);
+    this.placeNear(st.personSlots, st.clock.folkTop[0]!, x, z, eyeDist > FIGURES_NEAR,
+      (i, out) => aliveAt(P.people, P, i, t) && !indoorsAt(st, i, t) && (positionAt(B, i, t, out), true),
+      (i) => {
+        const k = this.kindOf(st, i, t), name = this.peoples[P.people[i]!]!.kinds[k]!, left = room.get(name)!;
+        if (left <= 0) return false;
+        // A child grown up gives back the child's body.
+        if (this.by.get(i)?.kind !== k) this.drop(i);
+        room.set(name, left - 1);
+        return true;
+      },
+      (i) => this.show(st, i, t, ground));
   }
 
   /** Which of its people's kinds person `i` is drawn as at `t`: 0 man, 1 woman, 2 boy, 3 girl. */
@@ -212,8 +196,7 @@ export class FolkFigures {
   /** Puts person `i`'s figure where their body is at `t`, facing along their leg, playing what they do. */
   private show(st: SimState, i: number, t: number, ground: Ground): void {
     const P = st.persons, B = st.folk, p = P.people[i]!, pe = PEOPLES[p]!, kinds = this.peoples[p]!, k = this.kindOf(st, i, t);
-    let s = this.by.get(i);
-    if (!s) {
+    const s = this.bodyOf(i, (): Shown => {
       // A look of their own (the same each time they are near): skin and hair from their race's palettes, their
       // clothes' dyes, a hairstyle, a little of their own height, their way of resting.
       const race = RACE_STYLES[pe.actors as RaceId], dress = DRESS[pe.key]!, styles = kinds.hair[k]!;
@@ -223,14 +206,11 @@ export class FolkFigures {
         tints: dress.dyes.map((d) => rng.pick(d)), show: styles.length ? [rng.pick(styles)] : [],
       });
       const rest = rng.pick(RESTS), build = rng.pick(BUILDS);
-      s = { man, kind: k, clip: '', phase: rng.float(), yaw: rng.float() * 2 * Math.PI, own: 0.96 + 0.08 * rng.float(), rest, build };
-      this.by.set(i, s);
-      this.shown[i] = 1;
-    }
+      return { man, kind: k, clip: '', phase: rng.float(), yaw: rng.float() * 2 * Math.PI, own: 0.96 + 0.08 * rng.float(), rest, build };
+    });
     positionAt(B, i, t, this.pos);
     const x = this.pos[0]!, z = this.pos[1]!, moving = movingAt(B, i, t), mode = B.mode[i]!;
-    const dx = B.x1[i]! - B.x0[i]!, dz = B.z1[i]! - B.z0[i]!, legT = B.t1[i]! - B.t0[i]!;
-    if (moving && dx * dx + dz * dz > 1e-4) s.yaw = Math.atan2(dx, dz);
+    if (moving) s.yaw = headingOf(B, i, s.yaw);
     else if (mode === BUILDING) {
       // A builder faces the hut going up at their band's site.
       const site = st.bands.site[P.band[i]!]!;
@@ -246,15 +226,13 @@ export class FolkFigures {
     const asleep = !moving && mode === RESTING && nightHour((t - Math.floor(t / DAY) * DAY) / HOUR);
     const clip = moving ? (mode === RUNNING ? 'jog' : mode === CARRYING ? 'walk carrying' : 'walk') : asleep ? ASLEEP : mode === WORKING ? 'harvest' : mode === BUILDING ? s.build : mode === FELLING ? 'chop wood' : mode === WALKING ? 'idle' : s.rest;
     const pace = clip === 'walk' || clip === 'walk carrying' ? PACE.walk : clip === 'jog' ? PACE.jog : 0;
-    const speed = pace > 0 && legT > 0 ? Math.min(RATE[1], Math.max(RATE[0], Math.sqrt(dx * dx + dz * dz) / legT / (pace * (height / PACE_HEIGHT)))) : 1;
+    const leg = legSpeed(B, i), speed = pace > 0 && leg > 0 ? Math.min(RATE[1], Math.max(RATE[0], leg / (pace * (height / PACE_HEIGHT)))) : 1;
     if (clip !== s.clip) {
       const first = s.clip === '', fade = first ? 0 : 0.3;
       this.figures.play(s.man, clip, clip === ASLEEP ? { fade, time: 0, speed: 0 } : first ? { fade, speed, time: s.phase * 4 } : { fade, speed });
       s.clip = clip;
     }
-    this.at.set(x, ground(x, z), z);
-    this.turn.setFromAxisAngle(this.up, s.yaw);
-    s.man.matrix.compose(this.at, this.turn, this.size.setScalar(scale));
+    this.stand(s, x, ground(x, z), z, scale);
   }
 }
 

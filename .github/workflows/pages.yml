@@ -26,6 +26,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # Read access to Arnd's private ArndRosemeier/PrivateAssets (the library animals drawn near the eye); without it
+      # the built world draws the animals as blocks and says so on the page.
+      PRIVATE_ASSETS_TOKEN: ${{ secrets.PRIVATE_ASSETS_TOKEN }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -39,8 +43,18 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # The library animals (licensed for Arnd's games: shipped inside the built world, never committed here).
+      - uses: actions/checkout@v4
+        if: env.PRIVATE_ASSETS_TOKEN != ''
+        with:
+          repository: ArndRosemeier/PrivateAssets
+          token: ${{ secrets.PRIVATE_ASSETS_TOKEN }}
+          path: vendor/private-assets
+          sparse-checkout: wildmesh3d
+      - if: env.PRIVATE_ASSETS_TOKEN == ''
+        run: echo "::warning::No PRIVATE_ASSETS_TOKEN secret: the built world has no library animals (they stay blocks near the eye)."
       # Into public/packs: public/ is kept in git (.gitkeep), since actors-packs downloads beside the folder it fills.
-      - name: The people's packs (Actors' release, about 600 MB)
+      - name: The people's packs (Actors' release, about 600 MB) and the library animals
         run: npm run packs
       - name: Typecheck and bundle for /${{ github.event.repository.name }}/
         run: npm run build

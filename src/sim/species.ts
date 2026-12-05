@@ -39,7 +39,10 @@ export interface Species {
   readonly name: string;
   /** What a group of them is called: herd, sounder, pack, band... */
   readonly groupName: string;
-  /** WildMesh3D ids to draw it with (names only: the models live in the private PrivateAssets repo). */
+  /**
+   * WildMesh3D ids to draw it with near the eye: the male's, then the female's where they differ (names only: the
+   * models live in the private PrivateAssets repo; app/beasts.ts draws them).
+   */
   readonly library: readonly string[];
   /** The marker's colour, sRGB. */
   readonly colour: string;
@@ -120,28 +123,28 @@ export const SPECIES: readonly Species[] = [
     wary: 0.8, hunting: null, territory: 0, hibernates: null, immigrate: 6,
   },
   {
-    key: 'roe-deer', name: 'roe deer', groupName: 'family', library: ['doe', 'buck'], colour: '#c08040', height: 0.75, length: 1.2,
+    key: 'roe-deer', name: 'roe deer', groupName: 'family', library: ['buck', 'doe'], colour: '#c08040', height: 0.75, length: 1.2,
     diet: HERBIVORE, mass: 25, forage: f(0.25, 0.2, 0.45, 0.1), intake: 1, density: 80, woods: 0.6, wet: 0, heights: null,
     group: [1, 3, 6], spread: 40, roam: 700, walk: 1, run: 14, flies: false, scavenges: false, activity: CREPUSCULAR,
     maturity: 1, lifespan: 10, litter: 1.7, interval: 1, birth: 0.42, breeders: 0, mortality: 0.12, young: 0.3, disperse: 1,
     wary: 0.7, hunting: null, territory: 0, hibernates: null, immigrate: 6,
   },
   {
-    key: 'moose', name: 'moose', groupName: 'cow and calf', library: ['moose', 'elk'], colour: '#4a3a2a', height: 2, length: 2.8,
+    key: 'moose', name: 'moose', groupName: 'cow and calf', library: ['moose'], colour: '#4a3a2a', height: 2, length: 2.8,
     diet: HERBIVORE, mass: 400, forage: f(0.1, 0.15, 0.45, 0.3), intake: 10, density: 4.5, woods: 0.7, wet: 0.8, heights: [0, 500],
     group: [1, 1, 3], spread: 50, roam: 1_500, walk: 1.2, run: 12, flies: false, scavenges: false, activity: CREPUSCULAR,
     maturity: 2, lifespan: 18, litter: 1.3, interval: 1, birth: 0.4, breeders: 0, mortality: 0.06, young: 0.25, disperse: 1,
     wary: 0.9, hunting: null, territory: 0, hibernates: null, immigrate: 4,
   },
   {
-    key: 'wild-boar', name: 'wild boar', groupName: 'sounder', library: ['wild-boar', 'boar'], colour: '#3b3b3b', height: 0.9, length: 1.5,
+    key: 'wild-boar', name: 'wild boar', groupName: 'sounder', library: ['wild-boar'], colour: '#3b3b3b', height: 0.9, length: 1.5,
     diet: HERBIVORE, mass: 80, forage: f(0.3, 0.1, 0.55, 0.05), intake: 2.5, density: 12, woods: 0.8, wet: 0.3, heights: [0, 700],
     group: [2, 8, 20], spread: 50, roam: 1_500, walk: 1, run: 11, flies: false, scavenges: false, activity: NOCTURNAL,
     maturity: 1.5, lifespan: 10, litter: 4.5, interval: 1, birth: 0.27, breeders: 0, mortality: 0.2, young: 1.2, disperse: 0,
     wary: 0.75, hunting: null, territory: 0, hibernates: null, immigrate: 6,
   },
   {
-    key: 'chamois', name: 'chamois', groupName: 'herd', library: ['chamois-male', 'mountain-goat'], colour: '#8a6a4a', height: 0.8, length: 1.2,
+    key: 'chamois', name: 'chamois', groupName: 'herd', library: ['chamois-male'], colour: '#8a6a4a', height: 0.8, length: 1.2,
     diet: HERBIVORE, mass: 35, forage: f(0.45, 0.45, 0.05, 0.05), intake: 1.3, density: 70, woods: -0.7, wet: -0.5, heights: [450, 1_400],
     group: [3, 12, 30], spread: 60, roam: 1_200, walk: 0.9, run: 12, flies: false, scavenges: false, activity: DIURNAL,
     maturity: 2.5, lifespan: 15, litter: 0.9, interval: 1, birth: 0.42, breeders: 0, mortality: 0.07, young: 0.3, disperse: 0,
@@ -162,7 +165,7 @@ export const SPECIES: readonly Species[] = [
     wary: 0.95, hunting: null, territory: 0, hibernates: null, immigrate: 6,
   },
   {
-    key: 'wolf', name: 'wolf', groupName: 'pack', library: ['wolf', 'wolf-1'], colour: '#7c7c84', height: 0.8, length: 1.5,
+    key: 'wolf', name: 'wolf', groupName: 'pack', library: ['wolf-1'], colour: '#7c7c84', height: 0.8, length: 1.5,
     diet: PREDATOR, mass: 40, forage: f(0, 0, 0, 0), intake: 0, density: 0.045, woods: 0.2, wet: 0, heights: null,
     group: [2, 6, 12], spread: 40, roam: 5_000, walk: 1.6, run: 15, flies: false, scavenges: false, activity: CREPUSCULAR,
     maturity: 2, lifespan: 10, litter: 5, interval: 1, birth: 0.33, breeders: 1, mortality: 0.12, young: 0.9, disperse: 2,
@@ -170,7 +173,7 @@ export const SPECIES: readonly Species[] = [
     territory: 6000, hibernates: null, immigrate: 2,
   },
   {
-    key: 'brown-bear', name: 'brown bear', groupName: 'sow and cubs', library: ['brown-bear', 'bear'], colour: '#6b4423', height: 1.2, length: 2.2,
+    key: 'brown-bear', name: 'brown bear', groupName: 'sow and cubs', library: ['brown-bear'], colour: '#6b4423', height: 1.2, length: 2.2,
     diet: OMNIVORE, mass: 250, forage: f(0.35, 0.3, 0.3, 0.05), intake: 6, density: 0.6, woods: 0.5, wet: 0, heights: null,
     group: [1, 1, 4], spread: 30, roam: 2_500, walk: 1.1, run: 13, flies: false, scavenges: false, activity: CREPUSCULAR,
     maturity: 5, lifespan: 28, litter: 2, interval: 2.5, birth: 0.05, breeders: 0, mortality: 0.04, young: 0.4, disperse: 2,
@@ -186,7 +189,7 @@ export const SPECIES: readonly Species[] = [
     territory: 12_000, hibernates: null, immigrate: 1,
   },
   {
-    key: 'fox', name: 'red fox', groupName: 'vixen and cubs', library: ['fox', 'fox-1'], colour: '#d2691e', height: 0.4, length: 0.9,
+    key: 'fox', name: 'red fox', groupName: 'vixen and cubs', library: ['fox'], colour: '#d2691e', height: 0.4, length: 0.9,
     diet: PREDATOR, mass: 7, forage: f(0, 0, 0, 0), intake: 0, density: 0.8, woods: 0.1, wet: 0, heights: null,
     group: [1, 1, 6], spread: 30, roam: 1_500, walk: 1.1, run: 13, flies: false, scavenges: false, activity: NOCTURNAL,
     maturity: 1, lifespan: 7, litter: 4.5, interval: 1, birth: 0.27, breeders: 0, mortality: 0.3, young: 1.1, disperse: 0.6,

@@ -44,8 +44,8 @@
     "reason": "The surface's one verb for 'upload what changed to the GPU', on the instance buffer and on the growing textures (@futuremagic/stage). Different bodies. Not World's code."
   },
   {
-    "key": "same name: world/app/figures.ts#place + world/app/huts.ts#place",
-    "reason": "Both pick what is near the eye through the one seam for it (app/nearEye.ts NearEye.gather); what each then places differs: pooled crowd figures per kind while a kind has room (figures.ts), per-site meshes built one a frame and swapped in when ready (huts.ts)."
+    "key": "same name: world/app/beasts.ts#place + world/app/figures.ts#place",
+    "reason": "Both place their crowd near the eye through the one seam for it (app/nearCrowd.ts NearCrowd.placeNear: who is near, who keeps a body, who gives it back); each says only who of its own is there and has room: living people not indoors, a people's man, woman, boy or girl kind (figures.ts); living animals whose library model is in, each model up to its most (beasts.ts)."
   },
   {
     "key": "same name: world/host/node.ts#post + world/host/web.ts#post",

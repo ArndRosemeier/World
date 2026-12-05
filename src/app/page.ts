@@ -124,8 +124,9 @@ const SEEN = 'world.seenVersion';
 const CREDITS = 'credits.txt';
 
 /**
- * The "What's new" button (bottom right, with the version): opens the change history, newest first, and the credits
- * for the people's bodies, hair and clothes. Lit while this browser has not seen the newest version's changes.
+ * The "What's new" button (bottom right, with the version): opens the change history, newest first, the credits
+ * for the people's bodies, hair and clothes, and the licence note for the library animals. Lit while this browser
+ * has not seen the newest version's changes.
  */
 export function whatsNew(): void {
   const button = $<HTMLButtonElement>('news'), panel = $('history');
@@ -142,7 +143,9 @@ export function whatsNew(): void {
   const credits = element('p'), link = element('a', CREDITS);
   link.href = `${import.meta.env.BASE_URL}${CREDITS}`; link.target = '_blank'; link.rel = 'noopener';
   credits.append('The people\'s bodies, hair, clothes and motions come from free assets; their makers are credited in ', link, '.');
-  panel.append(credits);
+  // The library animals' note (ledger row 10): licensed models, shipped inside the built world only.
+  const animals = element('p', 'The animals seen up close are WildMesh3D\'s models, licensed to Arnd Rosemeier for his projects. They come with this built world only: they are not free assets, and may not be taken from it or used elsewhere.');
+  panel.append(credits, animals);
   panelButton(button, panel, () => {
     button.classList.remove('fresh');
     try { localStorage.setItem(SEEN, VERSION); } catch { /* storage blocked */ }

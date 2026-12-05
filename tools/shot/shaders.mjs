@@ -16,7 +16,9 @@ import { openBrowser } from './browser.mjs';
 const SHADERS = ['ground', 'surface', 'glow', 'outputColorTransform'];
 /** Seed 1 in year 6 has a village of 10 huts here (camps keep out of rivers since 0.008); 4 minutes lets the bodies bake on SwiftShader. */
 // Year 6 at midday (6.00142 years: day 2190, 12:26), the people back at the village from the morning's work, not asleep indoors.
-const WHERE = '?from=6.00142&speed=0&eye=571,7039,60';
+// SHADERS_WHERE looks elsewhere (`?from=10.400856&speed=0&eye=4925,5135,22,2.5,0.5`: a red deer herd grazing, the
+// library animals in full); then the people's bodies are not required.
+const WHERE = process.env.SHADERS_WHERE ?? '?from=6.00142&speed=0&eye=571,7039,60';
 const WAIT = Number(process.env.SHADERS_WAIT ?? 240_000);
 
 const base = process.argv[2] ?? 'http://localhost:5300/';
@@ -37,7 +39,7 @@ try {
   }));
   console.log(`${r.hud}\n${r.report}`);
   if (r.error) problems.push(`error panel: ${r.error}`);
-  if (!r.hud.includes('as bodies')) problems.push('no people drawn as bodies: the check did not see the crowd figures (are the packs served?)');
+  if (!process.env.SHADERS_WHERE && !r.hud.includes('as bodies')) problems.push('no people drawn as bodies: the check did not see the crowd figures (are the packs served?)');
   const stray = [...new Set(r.built.filter((what) => !SHADERS.includes(what)))];
   if (stray.length) problems.push(`shaders outside the set (${SHADERS.join(', ')}): ${stray.join(', ')}`);
   if (r.repeats) problems.push(`${r.repeats} shaders built again alike`);

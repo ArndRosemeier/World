@@ -14,7 +14,7 @@ DONE  | M2+ | trees as 3D models near the eye (src/app/trees.ts): full to 60 m, 
 DONE  | site | the world on GitHub Pages (main, after CI) with a version a merge and "What's new" | src=ledger row 38
 DONE  | view | the overlays: from 400 m up a glowing dot per person and animal, a ring per camp, picked in a panel; the markers give way to them | src=ledger row 39
 DONE  | M3 | first animals: 15 kinds (beasts and birds) living from the fields and each other, herds and packs planning as one, history mode; living and history agree (test/fauna.test.ts); 50 years stable in the observatory (in CI); dots, legend and inspector on the map, blocks in 3D | src=docs/DESIGN.md
-QUEUE | M3+ | the library's animal models near the eye (WildMesh3D from PrivateAssets, loaded at run time with a licence note; never in this repo) | src=ledger row 21
+DONE  | M3+ | the library's animal models near the eye (WildMesh3D from PrivateAssets, baked into Actors' crowd figures: no new shader; a licence note; never in this repo; Pages needs the PRIVATE_ASSETS_TOKEN secret) | src=ledger row 44
 DONE  | M4 | first people: five peoples (humans, dwarves, elves, halflings, orcs) as data, factions and standings, bands that gather, hunt and move by need, villages with huts, stores and fields from needs alone; living and history agree (test/people.test.ts); the gate on seeds 1–4 (villages from year 2, 11–14 late; in CI, a job per seed); camps, villages, crops and people on the map, huts and people in 3D | src=docs/DESIGN.md
 QUEUE | M4+ | farm animals, with the settlements | src=ledger row 22
 DONE  | M4+ | the people near the eye as Actors' crowd figures: five races, men, women and children, dressed and walking, working, resting (Actors 0.39.3) | src=ledger row 33

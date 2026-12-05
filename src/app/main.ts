@@ -21,6 +21,7 @@ import { GROUND_LAYERS, GROUND_PICTURE, KINDS, showGroundPictures, standInAttrib
 import { OverlayView } from './overlay';
 import { $, clockText, hasOption, needIsolation, option, runText, showError, speedButtons, startTime, whatsNew } from './page';
 import { Terrain } from './terrain';
+import { AnimalFigures } from './beasts';
 import { CROPS } from './crops';
 import { GRASS } from './grass';
 import { TreeView } from './trees';
@@ -79,6 +80,8 @@ async function main(): Promise<void> {
   const grass = new StandView(GRASS, ground, fields, () => trees.camps.trodden), crops = new StandView(CROPS, ground, fields, () => trees.camps.trodden);
   const huts = new HutModels(seed, stage, (e) => showError('The huts could not be built', e));
   view.hutModels = huts;
+  const beasts = new AnimalFigures(stage, seed, (e) => showError('The animals could not be drawn', e));
+  view.beasts = beasts;
   const resize = (): void => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     renderer.setSize(w, h, false);
@@ -134,17 +137,19 @@ async function main(): Promise<void> {
     if (!dressing && !view.figures && eye.dist <= FIGURES_BUILD) dress();
     if (!view.update(shown, eye.height, ground.version, eye.target.x, eye.target.z, eye.dist)) torn++;
     view.figures?.tick(speed > 0 ? dt : 0);
+    beasts.tick(speed > 0 ? dt : 0);
     overlays.show(shown, eye.height, canvas.clientWidth, canvas.clientHeight);
     lightSpeed(speedIndex);
     const st = world.link.stats, tiles = ground.counts;
     $('hud').textContent =
       `${yearText(shown)} · ${clockText(shown)}  ·  ${speed === 0 ? 'paused' : `${speed}x`}${speed > 0 && actual < speed * 0.9 ? ` (running at ${actual.toFixed(actual < 10 ? 1 : 0)}x: the simulation is behind)` : ''}\n` +
-      `${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places · ${view.animalsShown.toLocaleString('en')} animals · ${(view.folkShown + (view.figures?.count ?? 0)).toLocaleString('en')} people${view.figures?.count ? ` (${view.figures.count} as bodies)` : ''}${view.folkIndoors ? ` · ${view.folkIndoors.toLocaleString('en')} asleep indoors` : ''} · ${view.hutsShown.toLocaleString('en')} huts · ${trees.shown.full.toLocaleString('en')} trees near, ${trees.shown.hull.toLocaleString('en')} far · ${(grass.shown.near + grass.shown.far).toLocaleString('en')} grass patches · ${(crops.shown.near + crops.shown.far).toLocaleString('en')} of crops · ${shards} shards · ${fps.toFixed(0)} fps\n` +
+      `${agents.toLocaleString('en')} agents · ${world.state.placeCount.toLocaleString('en')} places · ${view.animalsShown.toLocaleString('en')} animals${beasts.count ? ` (${beasts.count} in full)` : ''} · ${(view.folkShown + (view.figures?.count ?? 0)).toLocaleString('en')} people${view.figures?.count ? ` (${view.figures.count} as bodies)` : ''}${view.folkIndoors ? ` · ${view.folkIndoors.toLocaleString('en')} asleep indoors` : ''} · ${view.hutsShown.toLocaleString('en')} huts · ${trees.shown.full.toLocaleString('en')} trees near, ${trees.shown.hull.toLocaleString('en')} far · ${(grass.shown.near + grass.shown.far).toLocaleString('en')} grass patches · ${(crops.shown.near + crops.shown.far).toLocaleString('en')} of crops · ${shards} shards · ${fps.toFixed(0)} fps\n` +
       runText(st) +
       `${torn ? ` · ${torn} torn reads` : ''}\n` +
       `eye at ${eye.height < 1000 ? `${eye.height.toFixed(0)} m` : `${(eye.height / 1000).toFixed(1)} km`}` +
       ` · ground: ${tiles.drawn} tiles drawn, ${tiles.built} built${tiles.wanted ? `, ${tiles.wanted} to build` : ''} (${land.built ? (land.buildMs / land.built).toFixed(0) : '–'} ms each on ${landThreads} threads)` +
       (dressing ? `\n${dressing}` : '') +
+      (beasts.note ? `\n${beasts.note}` : '') +
       (storm === undefined ? '' : `\ndragon storm from ${clockText(storm * HOUR)}${view.frightened ? ` · ${view.frightened.toLocaleString('en')} running from it` : ''}`);
     stage.frame();
     renderer.render(scene, eye.camera);

@@ -5,15 +5,16 @@
  * kind's size and colour (species.ts), turned the way it goes; a bird's is up in the air while it flies. A person's is
  * a post of its people's height and colour (peoples.ts), a child's smaller; a hut a block of its people's kind (a
  * longhouse long, a smial low, an elf's flet up in the trees). Near the eye the people round the point it looks at are
- * Actors' bodies instead of posts (figures.ts), and the huts there houses (huts.ts); the library's animal models near
- * the eye come later (docs/BOARD.md). From high up the people's and animals' markers give way to the overlays' glowing
+ * Actors' bodies instead of posts (figures.ts), the animals there the library's animals (beasts.ts), and the huts there
+ * houses (huts.ts). From high up the people's and animals' markers give way to the overlays' glowing
  * dots (overlay.ts), and the testbed's places are drawn only while their overlay is shown.
  */
 import { writeBlock, writeRange, writeScaled, writeTint, type SurfaceDraw } from '@futuremagic/stage';
 import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, Mesh, RingGeometry, type BufferGeometry } from 'three/webgpu';
 import type { Link } from '../host/link';
-import { ACT, hutSpot, CONSUMED, dragonAt, eachAnimal, eachPerson, FLEE_SECONDS, heightAt, indoorsAt, NEEDS, PEOPLES, positionAt, siteStandsAt, SPECIES, stockAt, TRAVEL, WANDER, YEAR, type SimState } from '../sim';
+import { ACT, hutSpot, CONSUMED, dragonAt, eachAnimal, eachPerson, FLEE_SECONDS, headingOf, heightAt, indoorsAt, NEEDS, PEOPLES, positionAt, siteStandsAt, SPECIES, stockAt, TRAVEL, WANDER, YEAR, type SimState } from '../sim';
 import type { Ground } from './camera';
+import type { AnimalFigures } from './beasts';
 import type { FolkFigures } from './figures';
 import type { HutModels } from './huts';
 import { MARKER_LOOK } from './looks';
@@ -81,6 +82,8 @@ export class WorldView {
   readonly huts: SurfaceDraw;
   /** The people near the eye as bodies, once they are built (main.ts builds them the first time the eye comes near). */
   figures: FolkFigures | null = null;
+  /** The animals near the eye as the library's animals (beasts.ts); the view draws no blocks for them. */
+  beasts: AnimalFigures | null = null;
   /** The huts near the eye as models (huts.ts); the view draws no blocks for the sites they show. */
   hutModels: HutModels | null = null;
   /** Agents running from a dragon at the last update; animals, people and huts drawn. */
@@ -135,7 +138,7 @@ export class WorldView {
   update(t: number, eyeHeight: number, ground: number, focusX: number, focusZ: number, eyeDist: number): boolean {
     const s = markerScale(eyeHeight, 0.6, 4), ps = markerScale(eyeHeight, 8, 5);
     const clean = this.link.readConsistent(() => {
-      this.readAgents(t, s); this.readAnimals(t, eyeHeight);
+      this.readAgents(t, s); this.readAnimals(t, eyeHeight, focusX, focusZ, eyeDist);
       this.figures?.place(this.state, t, focusX, focusZ, eyeDist, this.ground);
       this.hutModels?.place(this.state, t, focusX, focusZ, eyeDist, this.ground, ground);
       this.readFolk(t, eyeHeight); this.readHuts(t, eyeHeight);
@@ -178,21 +181,25 @@ export class WorldView {
     this.frightened = frightened;
   }
 
-  /** The living animals at `t`: a block of their kind's size (enlarged with the eye's height), turned along their leg. */
-  private readAnimals(t: number, eyeHeight: number): void {
-    const st = this.state, A = st.animals, B = st.bodies, d = this.animals.data;
+  /**
+   * The living animals at `t`: those round (`focusX`, `focusZ`) as the library's animals (beasts.ts), the rest a block
+   * of their kind's size (enlarged with the eye's height), turned along their leg.
+   */
+  private readAnimals(t: number, eyeHeight: number, focusX: number, focusZ: number, eyeDist: number): void {
+    this.beasts?.place(this.state, t, focusX, focusZ, eyeDist, this.ground);
+    const st = this.state, A = st.animals, B = st.bodies, d = this.animals.data, full = this.beasts?.shown;
     for (let s = 0; s < SPECIES.length; s++) this.scales[s] = markerScale(eyeHeight, SPECIES[s]!.length, 5);
     let n = 0;
     eachAnimal(st, t, this.pos, (i) => {
+      if (full?.[i]) return;
       const s = A.species[i]!, sp = SPECIES[s]!, k = this.scales[s]!;
-      const x = this.pos[0]!, z = this.pos[1]!, dx = B.x1[i]! - B.x0[i]!, dz = B.z1[i]! - B.z0[i]!;
-      const yaw = dx * dx + dz * dz > 1e-6 ? Math.atan2(dx, dz) : 0;
+      const x = this.pos[0]!, z = this.pos[1]!, yaw = headingOf(B, i, 0);
       writeBlock(d, n, x, z, sp.length * 0.35 * k, sp.height * k, sp.length * k, this.ground(x, z) + heightAt(st, i, t), yaw);
       paint(d, n, ANIMAL[s]!);
       n++;
     });
     this.animals.count = n;
-    this.animalsShown = n;
+    this.animalsShown = n + (this.beasts?.count ?? 0);
   }
 
   /** The living people at `t` not drawn as figures: a post of their people's height (a child's smaller), enlarged with the eye's height. */
