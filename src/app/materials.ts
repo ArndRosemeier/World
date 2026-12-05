@@ -235,7 +235,8 @@ export const WIND = uniform(0.5);
  * `swayed`, its cards fluttering as much as their look says).
  */
 export const SURFACE_TABLES = new Surface({
-  albedoSize: 1024, windDir: WIND_DIR,
+  // Palette rows: one per crowd body the figures and the animals have room for (about 4,100), and the rest.
+  albedoSize: 1024, windDir: WIND_DIR, paletteRows: 8192,
   wind: (where, dir, p, n, w) => swayed(time, WIND, where, dir, p, n, w, 1, float(0)),
 });
 

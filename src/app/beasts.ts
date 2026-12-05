@@ -25,8 +25,14 @@ import { NearCrowd } from './nearCrowd';
 export const BEASTS_NEAR = 450;
 /** Metres round that point; a shown animal keeps its body a little farther (no flicker at the edge). */
 const RANGE = 220, KEEP = 1.15;
-/** Most animals of one library kind at once (a red deer herd near the eye). */
-const MAX = 48;
+/**
+ * Most animals of one library kind round the eye. Enough that a herd or flock is all animals, never animals and
+ * blocks at one distance: the biggest flocks on seed 1 are about 57 geese; room for two. More than this near the eye
+ * shows on the HUD (`crowded`).
+ */
+const MAX = 128;
+/** The library animals species.ts names (each a kind, baked when one first comes near). */
+const LIBRARY = new Set(SPECIES.flatMap((sp) => sp.library));
 /** Clips are baked at this many frames a second; the GPU blends between them. */
 const FPS = 24;
 /** A walk or run plays between these rates of its own pace, so the feet keep with the ground. */
@@ -107,7 +113,7 @@ export class AnimalFigures extends NearCrowd<Shown> {
   private readonly library = `${import.meta.env.BASE_URL}wildmesh3d/`;
 
   constructor(private readonly stage: Stage, private readonly seed: number, private readonly fail: (e: unknown) => void) {
-    super(new CrowdFigures({ surface: SURFACE_TABLES, capacity: 24 * MAX, liveSlots: 0, fps: FPS }), RANGE, KEEP);
+    super(new CrowdFigures({ surface: SURFACE_TABLES, capacity: LIBRARY.size * MAX, liveSlots: 0, fps: FPS }), RANGE, KEEP);
     fetch(`${this.library}index.json`)
       .then((r) => {
         if (!r.ok) throw new Error(`the library animals' index (${this.library}index.json) answered ${r.status}: run \`npm run packs\``);
@@ -115,8 +121,8 @@ export class AnimalFigures extends NearCrowd<Shown> {
       })
       .then(({ ids }) => {
         this.have = new Set(ids);
-        const missing = [...new Set(SPECIES.flatMap((sp) => sp.library))].filter((id) => !this.have!.has(id));
-        if (missing.length) this.note = `${missing.length === new Set(SPECIES.flatMap((sp) => sp.library)).size ? 'No' : 'Some'} animal models in this build (missing ${missing.join(', ')}): those animals stay blocks. The build needs Arnd's PrivateAssets (the PRIVATE_ASSETS_TOKEN secret).`;
+        const missing = [...LIBRARY].filter((id) => !this.have!.has(id));
+        if (missing.length) this.note = `${missing.length === LIBRARY.size ? 'No' : 'Some'} animal models in this build (missing ${missing.join(', ')}): those animals stay blocks. The build needs Arnd's PrivateAssets (the PRIVATE_ASSETS_TOKEN secret).`;
       })
       .catch(fail);
   }
